@@ -27,6 +27,12 @@ private:
     bool routineDirty_ = false;
     uint32_t routineDirtyAtMs_ = 0;
 
+    bool otaOk_ = false;
+    size_t otaBytesWritten_ = 0;
+    String otaError_;
+    bool pendingReboot_ = false;
+    uint32_t rebootAtMs_ = 0;
+
     void sendCorsHeaders();
     void sendJson(int code, const JsonDocument& doc);
     void populateRoutineJson(JsonObject obj, const RoutineState& st);
@@ -48,6 +54,8 @@ private:
     void handleSportsTest();
     void handleAlertTrigger();
     void handleAlertStop();
+    void handleOtaUpload();
+    void handleOtaComplete();
     void handleCaptiveOrNotFound();
 
     void markRoutineDirty();

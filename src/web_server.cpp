@@ -3,6 +3,8 @@
 #include "api_docs.h"
 #include <uri/UriBraces.h>
 #include <WiFi.h>
+#include <Update.h>
+#include <esp_ota_ops.h>
 
 static bool isSafeLedPin(uint8_t pin) {
     static const uint8_t SAFE_PINS[] = {4, 5, 13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33};
@@ -38,6 +40,12 @@ void IlluminatiWebServer::begin() {
     server_.on("/api/sports/test", HTTP_POST, [this]() { handleSportsTest(); });
     server_.on("/api/alert", HTTP_POST, [this]() { handleAlertTrigger(); });
     server_.on("/api/alert/stop", HTTP_POST, [this]() { handleAlertStop(); });
+    server_.on(
+        "/api/ota",
+        HTTP_POST,
+        [this]() { handleOtaComplete(); },
+        [this]() { handleOtaUpload(); }
+    );
 
     // CORS preflight support for any external frontend (like original illuminati-web)
     server_.on("/api/routine", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
@@ -50,6 +58,7 @@ void IlluminatiWebServer::begin() {
     server_.on("/api/sports/test", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
     server_.on("/api/alert", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
     server_.on("/api/alert/stop", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
+    server_.on("/api/ota", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
 
     // Captive portal probe paths
     auto portalRedirect = [this]() { handleCaptiveOrNotFound(); };
@@ -66,6 +75,11 @@ void IlluminatiWebServer::begin() {
 
 void IlluminatiWebServer::loop() {
     server_.handleClient();
+    if (pendingReboot_ && static_cast<int32_t>(millis() - rebootAtMs_) >= 0) {
+        Serial.println("[OTA] Restarting into new firmware...");
+        delay(50);
+        ESP.restart();
+    }
 }
 
 void IlluminatiWebServer::markRoutineDirty() {
@@ -207,6 +221,11 @@ void IlluminatiWebServer::handleStatus() {
     spObj["live_poll_sec"] = scfg.livePollSec;
     writeGame(spObj["basketball"].to<JsonObject>(), sports_.basketballSnapshot());
     writeGame(spObj["football"].to<JsonObject>(), sports_.footballSnapshot());
+
+    JsonObject fwObj = doc["firmware"].to<JsonObject>();
+    fwObj["build"] = String(__DATE__) + " " + String(__TIME__);
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    fwObj["partition"] = running ? running->label : "unknown";
 
     sendJson(200, doc);
 }
@@ -599,6 +618,65 @@ void IlluminatiWebServer::handleAlertStop() {
     JsonDocument res;
     res["ok"] = true;
     sendJson(200, res);
+}
+
+void IlluminatiWebServer::handleOtaUpload() {
+    HTTPUpload& upload = server_.upload();
+    if (upload.status == UPLOAD_FILE_START) {
+        otaOk_ = false;
+        otaBytesWritten_ = 0;
+        otaError_ = "";
+        Serial.printf("[OTA] HTTP upload started: %s\n", upload.filename.c_str());
+        if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
+            otaError_ = Update.errorString();
+            Serial.printf("[OTA] Update.begin failed: %s\n", otaError_.c_str());
+        }
+    } else if (upload.status == UPLOAD_FILE_WRITE) {
+        if (otaError_.length() == 0) {
+            size_t written = Update.write(upload.buf, upload.currentSize);
+            if (written != upload.currentSize) {
+                otaError_ = Update.errorString();
+                Serial.printf("[OTA] Update.write failed: %s\n", otaError_.c_str());
+            } else {
+                otaBytesWritten_ += written;
+            }
+        }
+    } else if (upload.status == UPLOAD_FILE_END) {
+        if (otaError_.length() == 0) {
+            if (otaBytesWritten_ == 0) {
+                otaError_ = "Empty firmware file";
+                Update.abort();
+            } else if (Update.end(true)) {
+                otaOk_ = true;
+                Serial.printf("[OTA] HTTP upload complete (%u bytes)\n",
+                              static_cast<unsigned int>(otaBytesWritten_));
+            } else {
+                otaError_ = Update.errorString();
+                Serial.printf("[OTA] Update.end failed: %s\n", otaError_.c_str());
+            }
+        }
+    } else if (upload.status == UPLOAD_FILE_ABORTED) {
+        Update.abort();
+        otaOk_ = false;
+        otaError_ = "Upload aborted";
+        Serial.println("[OTA] HTTP upload aborted");
+    }
+}
+
+void IlluminatiWebServer::handleOtaComplete() {
+    JsonDocument res;
+    if (otaOk_ && !Update.hasError()) {
+        res["ok"] = true;
+        res["bytes"] = otaBytesWritten_;
+        res["rebooting"] = true;
+        sendJson(200, res);
+        pendingReboot_ = true;
+        rebootAtMs_ = millis() + 600;
+    } else {
+        res["ok"] = false;
+        res["error"] = otaError_.length() > 0 ? otaError_ : String(Update.errorString());
+        sendJson(500, res);
+    }
 }
 
 void IlluminatiWebServer::handleCaptiveOrNotFound() {

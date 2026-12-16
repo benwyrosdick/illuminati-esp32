@@ -43,7 +43,14 @@ Connect the two control wires from your LED strip to the ESP32:
 Requires [PlatformIO](https://platformio.org/):
 
 ```bash
-pio run               # Compile firmware
-pio run -t upload     # Flash connected ESP32 over USB
-pio device monitor    # View serial logs (115200 baud)
+pio run                          # Compile firmware
+pio run -t upload                # Flash connected ESP32 over USB
+pio run -t upload -e esp32dev-ota # Flash wirelessly over Wi-Fi (ArduinoOTA)
+pio device monitor               # View serial logs (115200 baud)
+```
+
+You can also upload `.pio/build/esp32dev/firmware.bin` directly from any browser under **Settings → Firmware Update (OTA)**, or via `curl`:
+
+```bash
+curl -F "firmware=@.pio/build/esp32dev/firmware.bin" http://illuminati.local/api/ota
 ```

@@ -216,6 +216,26 @@ static const char API_OPENAPI_JSON[] PROGMEM = R"rawliteral({
         "summary": "Clear saved Wi-Fi credentials and start Illuminati-Setup AP",
         "responses": { "200": { "description": "Wi-Fi reset" } }
       }
+    },
+    "/api/ota": {
+      "post": {
+        "summary": "Upload new ESP32 firmware binary over HTTP (OTA)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "firmware": { "type": "string", "format": "binary" }
+                },
+                "required": ["firmware"]
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Firmware written; device rebooting" }, "500": { "description": "OTA error" } }
+      }
     }
   }
 })rawliteral";
@@ -503,6 +523,17 @@ const SECTIONS = [
         desc: 'Erases saved Wi-Fi credentials and starts the fallback setup hotspot at 192.168.4.1.',
         params: [],
         danger: true
+      },
+      {
+        method: 'POST',
+        path: '/api/ota',
+        summary: 'Upload new firmware.bin over HTTP (OTA)',
+        desc: 'Accepts a multipart/form-data upload (field name "firmware") containing a compiled ESP32 .bin image, writes it to the inactive OTA partition, and reboots automatically. You can also upload via Settings → Firmware Update or "pio run -t upload -e esp32dev-ota".',
+        params: [
+          ['firmware', 'file (.bin)', 'Compiled .pio/build/esp32dev/firmware.bin uploaded as multipart/form-data']
+        ],
+        customCurl: 'curl -F "firmware=@.pio/build/esp32dev/firmware.bin" "{BASE}/api/ota"',
+        noTry: true
       }
     ]
   }
@@ -562,7 +593,7 @@ SECTIONS.forEach(sec => {
           </div>
           ${hasBody ? `<textarea id="body-${id}" oninput="refreshCurl(${id},'${ep.method}')">${initBody}</textarea>` : ''}
           <div class="try-row" style="margin-top:8px;margin-bottom:0">
-            <button class="btn ${ep.danger ? 'danger' : 'primary'}" onclick="tryEndpoint(${id},'${ep.method}',${!!ep.danger})">Try It</button>
+            ${ep.noTry ? '' : `<button class="btn ${ep.danger ? 'danger' : 'primary'}" onclick="tryEndpoint(${id},'${ep.method}',${!!ep.danger})">Try It</button>`}
             <button class="btn" onclick="copyCurl(${id},'${ep.method}')">Copy curl</button>
           </div>
           <div class="curl-preview" id="curl-${id}"></div>
@@ -570,7 +601,11 @@ SECTIONS.forEach(sec => {
         </div>
       </div>`;
     root.appendChild(card);
-    refreshCurl(id, ep.method);
+    if(ep.customCurl){
+      document.getElementById(`curl-${id}`).textContent = ep.customCurl.replace('{BASE}', BASE);
+    }else{
+      refreshCurl(id, ep.method);
+    }
   });
 });
 

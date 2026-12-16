@@ -1,5 +1,6 @@
 #include "wifi_manager.h"
 #include <ESPmDNS.h>
+#include <ArduinoOTA.h>
 #include <time.h>
 
 static const byte DNS_PORT = 53;
@@ -67,10 +68,33 @@ void WifiManager::startNetworkServices() {
     MDNS.end();
     if (MDNS.begin(cfg_.hostname.c_str())) {
         MDNS.addService("http", "tcp", 80);
+        MDNS.enableArduino(3232, false);
         Serial.printf("[mDNS] Reachable at http://%s.local\n", cfg_.hostname.c_str());
     } else {
         Serial.println("[mDNS] Failed to start mDNS responder");
     }
+
+    ArduinoOTA.setHostname(cfg_.hostname.c_str());
+    ArduinoOTA.setMdnsEnabled(false);  // mDNS already configured above
+    ArduinoOTA.onStart([]() {
+        Serial.println("[OTA] Wireless update starting...");
+    });
+    ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
+        static uint8_t lastPct = 255;
+        uint8_t pct = (total > 0) ? static_cast<uint8_t>((progress * 100U) / total) : 0;
+        if (pct / 20 != lastPct / 20 || pct == 100) {
+            lastPct = pct;
+            Serial.printf("[OTA] Progress: %u%%\n", pct);
+        }
+    });
+    ArduinoOTA.onEnd([]() {
+        Serial.println("[OTA] Update complete! Rebooting...");
+    });
+    ArduinoOTA.onError([](ota_error_t err) {
+        Serial.printf("[OTA] Error[%u]\n", static_cast<unsigned int>(err));
+    });
+    ArduinoOTA.begin();
+    Serial.printf("[OTA] ArduinoOTA ready (%s.local:3232)\n", cfg_.hostname.c_str());
 
     configTzTime(cfg_.tz.c_str(), "pool.ntp.org", "time.nist.gov");
     Serial.printf("[NTP] Configured TZ='%s'\n", cfg_.tz.c_str());
@@ -135,6 +159,10 @@ void WifiManager::loop() {
         }
     } else if (!apActive_ && WiFi.status() == WL_CONNECTED && !servicesStarted_) {
         startNetworkServices();
+    }
+
+    if (servicesStarted_ && WiFi.status() == WL_CONNECTED) {
+        ArduinoOTA.handle();
     }
 }
 

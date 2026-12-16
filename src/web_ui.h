@@ -92,6 +92,8 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
 .aub-btn{background:linear-gradient(135deg,#e56000,#b84600);border:none;color:#fff}
 .aub-navy{background:linear-gradient(135deg,#173fa8,#0b2380);border:1px solid rgba(229,96,0,.5);color:#fff}
 .test-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px}
+.prog-wrap{width:100%;height:10px;background:var(--card2);border:1px solid var(--border);border-radius:999px;overflow:hidden;margin-top:10px;display:none}
+.prog-bar{height:100%;width:0%;background:linear-gradient(90deg,var(--accent),var(--ok));transition:width .15s}
 </style>
 </head>
 <body>
@@ -415,6 +417,20 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
 
     <div class="card">
       <div class="card-head">
+        <h2>Firmware Update (OTA)</h2>
+        <span class="hint" id="fwInfo">—</span>
+      </div>
+      <p class="hint" style="margin:0 0 10px">Upload a compiled <code>firmware.bin</code> over Wi-Fi, or run <code>pio run -t upload -e esp32dev-ota</code> from your terminal.</p>
+      <input type="file" id="otaFile" accept=".bin" style="margin-bottom:8px;color:var(--muted)">
+      <div class="prog-wrap" id="otaProgWrap"><div class="prog-bar" id="otaProgBar"></div></div>
+      <div class="hint" id="otaStatus" style="margin-top:6px"></div>
+      <div class="actions">
+        <button class="btn primary" id="otaBtn" onclick="uploadFirmware()">Upload Firmware</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
         <h2>Developer API</h2>
         <span class="hint">Hosted locally on this ESP32</span>
       </div>
@@ -627,6 +643,10 @@ function renderAll(){
   document.getElementById('wifiStatusText').textContent = net.ap_mode
     ? `Setup AP (${net.ip})`
     : `Connected to ${net.ssid} (${net.ip}, ${net.rssi} dBm)`;
+
+  if(state.firmware){
+    document.getElementById('fwInfo').textContent = `${state.firmware.partition} · ${state.firmware.build}`;
+  }
 
   // Alert banner
   const ab = document.getElementById('alertBanner');
@@ -948,6 +968,51 @@ async function resetWifi(){
     await fetch('/api/wifi/reset', {method:'POST'});
     toast('Wi-Fi cleared. Join "Illuminati-Setup" hotspot.');
   }catch(e){}
+}
+
+function uploadFirmware(){
+  const input = document.getElementById('otaFile');
+  const file = input.files && input.files[0];
+  if(!file){ toast('Choose a firmware.bin file first'); return; }
+  const btn = document.getElementById('otaBtn');
+  const wrap = document.getElementById('otaProgWrap');
+  const bar = document.getElementById('otaProgBar');
+  const st = document.getElementById('otaStatus');
+
+  btn.disabled = true;
+  wrap.style.display = 'block';
+  bar.style.width = '0%';
+  st.textContent = 'Uploading firmware...';
+
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/ota', true);
+  xhr.upload.onprogress = (e) => {
+    if(e.lengthComputable){
+      const pct = Math.round((e.loaded / e.total) * 100);
+      bar.style.width = pct + '%';
+      st.textContent = `Uploading... ${pct}%`;
+    }
+  };
+  xhr.onload = () => {
+    if(xhr.status === 200){
+      bar.style.width = '100%';
+      st.textContent = 'Update complete! Rebooting ESP32...';
+      toast('Firmware updated! Reloading in 6s...');
+      setTimeout(()=>location.reload(), 6000);
+    }else{
+      btn.disabled = false;
+      st.textContent = 'Update failed: ' + xhr.responseText;
+      toast('Firmware update failed');
+    }
+  };
+  xhr.onerror = () => {
+    btn.disabled = false;
+    st.textContent = 'Upload interrupted.';
+    toast('Upload error');
+  };
+  const fd = new FormData();
+  fd.append('firmware', file, file.name);
+  xhr.send(fd);
 }
 
 loadStatus();

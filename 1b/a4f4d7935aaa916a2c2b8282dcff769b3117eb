@@ -1,0 +1,26 @@
+README.md
+  h_4d9554034adb05 46-55
+platformio.ini
+  h_4d9554034adb05 1-4,14-20
+src/api_docs.h
+  h_4d9554034adb05 219-238,526-536,596,604-608
+src/web_server.cpp
+  h_4d9554034adb05 6-7,43-48,61,78-82,225-229,623-681
+src/web_server.h
+  h_4d9554034adb05 30-35,57-58
+src/web_ui.h
+  h_4d9554034adb05 95-96,418-431,647-650,973-1017
+src/wifi_manager.cpp
+  h_4d9554034adb05 3,71,77-98,163-166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1ba4f4d7935aaa916a2c2b8282dcff769b3117eb",
+  "prompts": {},
+  "humans": {
+    "h_4d9554034adb05": {
+      "author": "Ben Wyrosdick <ben.wyrosdick@gmail.com>"
+    }
+  }
+}

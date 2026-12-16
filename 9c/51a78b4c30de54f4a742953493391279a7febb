@@ -1,0 +1,32 @@
+platformio.ini
+  h_4d9554034adb05 19-20
+scripts/build_web.py
+  h_4d9554034adb05 1-34
+src/api_docs.h
+  h_4d9554034adb05 2,5-423,425-548
+src/web_server.cpp
+  h_4d9554034adb05 22,135-137,142-144,150-152
+src/web_ui.h
+  h_4d9554034adb05 2,5-684,686
+src/wifi_manager.cpp
+  h_4d9554034adb05 12,161-175
+src/wifi_manager.h
+  h_4d9554034adb05 33
+web/docs.html
+  h_4d9554034adb05 1-417
+web/index.html
+  h_4d9554034adb05 1-1023
+web/openapi.json
+  h_4d9554034adb05 1-237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9c51a78b4c30de54f4a742953493391279a7febb",
+  "prompts": {},
+  "humans": {
+    "h_4d9554034adb05": {
+      "author": "Ben Wyrosdick <ben.wyrosdick@gmail.com>"
+    }
+  }
+}

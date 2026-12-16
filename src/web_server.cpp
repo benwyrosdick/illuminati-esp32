@@ -1,5 +1,6 @@
 #include "web_server.h"
 #include "web_ui.h"
+#include "api_docs.h"
 #include <uri/UriBraces.h>
 #include <WiFi.h>
 
@@ -16,6 +17,9 @@ IlluminatiWebServer::IlluminatiWebServer(LedEngine& leds, Storage& storage, Wifi
 
 void IlluminatiWebServer::begin() {
     server_.on("/", HTTP_GET, [this]() { handleRoot(); });
+    server_.on("/docs", HTTP_GET, [this]() { handleDocs(); });
+    server_.on("/api", HTTP_GET, [this]() { handleDocs(); });
+    server_.on("/api/openapi.json", HTTP_GET, [this]() { handleOpenApi(); });
     server_.on("/api/status", HTTP_GET, [this]() { handleStatus(); });
     server_.on("/off", HTTP_GET, [this]() { handleLegacyOff(); });
     server_.on(UriBraces("/routine/{}"), HTTP_GET, [this]() { handleLegacyRoutine(); });
@@ -114,6 +118,17 @@ void IlluminatiWebServer::populateRoutineJson(JsonObject obj, const RoutineState
 void IlluminatiWebServer::handleRoot() {
     server_.sendHeader("Cache-Control", "no-cache");
     server_.send_P(200, "text/html; charset=utf-8", WEB_UI_HTML);
+}
+
+void IlluminatiWebServer::handleDocs() {
+    server_.sendHeader("Cache-Control", "no-cache");
+    server_.send_P(200, "text/html; charset=utf-8", API_DOCS_HTML);
+}
+
+void IlluminatiWebServer::handleOpenApi() {
+    sendCorsHeaders();
+    server_.sendHeader("Cache-Control", "no-cache");
+    server_.send_P(200, "application/json; charset=utf-8", API_OPENAPI_JSON);
 }
 
 void IlluminatiWebServer::handleStatus() {

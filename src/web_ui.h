@@ -412,6 +412,18 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
         <button class="btn primary" onclick="saveSettings()">Save Hostname &amp; Timezone</button>
       </div>
     </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Developer API</h2>
+        <span class="hint">Hosted locally on this ESP32</span>
+      </div>
+      <p class="hint" style="margin:0 0 12px">Explore all REST &amp; webhook endpoints with live Try-It forms, copyable <code>curl</code> examples, and an OpenAPI 3.0 schema.</p>
+      <div class="actions" style="margin-top:0">
+        <a class="btn primary" href="/docs" style="text-decoration:none">Open Interactive API Docs</a>
+        <a class="btn" href="/api/openapi.json" target="_blank" style="text-decoration:none">View OpenAPI JSON</a>
+      </div>
+    </div>
   </section>
 </main>
 

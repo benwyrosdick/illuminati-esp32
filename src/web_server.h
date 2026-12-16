@@ -32,6 +32,8 @@ private:
     void populateRoutineJson(JsonObject obj, const RoutineState& st);
 
     void handleRoot();
+    void handleDocs();
+    void handleOpenApi();
     void handleStatus();
     void handleLegacyOff();
     void handleLegacyRoutine();

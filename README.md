@@ -28,7 +28,7 @@ Connect the two control wires from your LED strip to the ESP32:
 - **Live Auburn Basketball & Football tracking**: Background ESPN polling (Core 0, no animation stutter) that detects live Auburn scores (`+1`, `+2`, `+3`, touchdowns, and wins), flashes + plays an Auburn orange & blue celebration overlay, and automatically restores your previous lights. Includes an optional **Game-Day Ambiance** toggle and instant **Test Celebration** buttons in the **Auburn Sports** tab.
 - **Built-in palette & themes**: `mardi_gras`, `rainbow`, `xmas`, `easter`, `rgb`, `auburn`, plus custom color picker
 - **Live runtime configuration**: Pixel count, GPIO pin, RGB/RGBW color order, clock top light & direction, mDNS hostname, and timezone all saved to NVS flash
-- **REST & Webhook API**:
+- **REST & Webhook API** *(interactive docs hosted at **`/docs`** and OpenAPI 3.0 spec at **`/api/openapi.json`**)*:
   - `GET /api/status` — Full status, routines, colors, themes, hardware, network, and live Auburn sports state
   - `GET /off` — Turn lights off
   - `GET /routine/<name>?color=ff0000&color=00ff00&brightness=50&delay=100...` — Legacy `illuminati` query API

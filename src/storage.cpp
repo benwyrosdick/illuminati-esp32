@@ -129,3 +129,27 @@ void Storage::clearWifiCredentials() {
     prefs.putString("net_pass", "");
     prefs.end();
 }
+
+void Storage::loadSports(SportsConfig& cfg) {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NS, true)) {
+        return;
+    }
+    cfg.basketballEnabled = prefs.getBool("sp_mbb", true);
+    cfg.footballEnabled   = prefs.getBool("sp_cfb", true);
+    cfg.gameAmbiance      = prefs.getBool("sp_amb", false);
+    cfg.livePollSec       = prefs.getUShort("sp_poll", DEFAULT_SPORTS_POLL_SEC);
+    prefs.end();
+}
+
+void Storage::saveSports(const SportsConfig& cfg) {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NS, false)) {
+        return;
+    }
+    prefs.putBool("sp_mbb", cfg.basketballEnabled);
+    prefs.putBool("sp_cfb", cfg.footballEnabled);
+    prefs.putBool("sp_amb", cfg.gameAmbiance);
+    prefs.putUShort("sp_poll", cfg.livePollSec);
+    prefs.end();
+}

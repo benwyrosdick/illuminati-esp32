@@ -38,6 +38,24 @@ public:
     void startColorOrderTest(uint32_t durationMs = 6000);
     bool isTestActive() const { return testActive_; }
 
+    // Temporary two-phase celebration/alert overlay:
+    // Phase 1: rapid flash bursts for `flashMs`, Phase 2: pattern (`chase`/`trails`/`twinkle`) until `totalMs`,
+    // then automatically restores the user's previous routine.
+    void triggerCelebration(const String& label,
+                            const String& patternName,
+                            const RGB* colors,
+                            uint8_t colorCount,
+                            uint32_t flashMs,
+                            uint16_t flashIntervalMs,
+                            uint32_t totalMs,
+                            uint16_t patternDelayMs = 80,
+                            uint16_t patternLength = 4,
+                            uint16_t patternSurround = 2,
+                            uint8_t minBrightness = 75);
+    void cancelCelebration();
+    bool isCelebrationActive() const { return alertActive_; }
+    String activeCelebrationLabel() const { return alertActive_ ? alertLabel_ : ""; }
+
     const HardwareConfig& hardware() const { return hw_; }
     const RoutineState& state() const { return state_; }
     bool isRgbw() const { return isRgbw_; }
@@ -63,6 +81,26 @@ private:
 
     bool testActive_ = false;
     uint32_t testEndMs_ = 0;
+
+    // Alert / celebration overlay state (never mutates user's saved state_)
+    bool alertActive_ = false;
+    String alertLabel_;
+    String alertPattern_;
+    RGB alertColors_[MAX_COLORS];
+    uint8_t alertColorCount_ = 0;
+    RGB alertEnumerated_[MAX_ENUMERATED_COLORS];
+    size_t alertEnumeratedCount_ = 1;
+    uint32_t alertStartMs_ = 0;
+    uint32_t alertFlashEndMs_ = 0;
+    uint32_t alertEndMs_ = 0;
+    uint16_t alertFlashIntervalMs_ = 120;
+    uint16_t alertPatternDelayMs_ = 80;
+    uint16_t alertPatternLength_ = 4;
+    uint32_t alertLastTickMs_ = 0;
+    int32_t alertSequence_ = 0;
+    uint8_t alertBrightness_ = 80;
+
+    void tickCelebration(uint32_t now);
 
     void rebuildEnumeratedColors();
     void updateSequenceMax();

@@ -6,10 +6,11 @@
 #include "led_engine.h"
 #include "storage.h"
 #include "wifi_manager.h"
+#include "sports_tracker.h"
 
 class IlluminatiWebServer {
 public:
-    IlluminatiWebServer(LedEngine& leds, Storage& storage, WifiManager& wifi);
+    IlluminatiWebServer(LedEngine& leds, Storage& storage, WifiManager& wifi, SportsTracker& sports);
 
     void begin();
     void loop();
@@ -21,6 +22,7 @@ private:
     LedEngine& leds_;
     Storage& storage_;
     WifiManager& wifi_;
+    SportsTracker& sports_;
 
     bool routineDirty_ = false;
     uint32_t routineDirtyAtMs_ = 0;
@@ -39,6 +41,11 @@ private:
     void handleWifiScan();
     void handleWifiSave();
     void handleWifiReset();
+    void handleSportsUpdate();
+    void handleSportsRefresh();
+    void handleSportsTest();
+    void handleAlertTrigger();
+    void handleAlertStop();
     void handleCaptiveOrNotFound();
 
     void markRoutineDirty();

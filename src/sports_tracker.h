@@ -1,0 +1,94 @@
+#pragma once
+
+#include <Arduino.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include "led_engine.h"
+
+struct SportsConfig {
+    bool basketballEnabled = true;
+    bool footballEnabled = true;
+    bool gameAmbiance = false;
+    uint16_t livePollSec = DEFAULT_SPORTS_POLL_SEC;
+};
+
+struct TrackedGame {
+    String sportKey;      // "basketball" or "football"
+    String sportLabel;    // "Auburn Basketball" or "Auburn Football"
+    String sportPath;     // ESPN path segment
+    String eventId;
+    String shortName;
+    String statusState;   // "pre", "in", "post", ""
+    String statusDetail;
+    String eventDateIso;
+    String oppAbbr;
+    int auburnScore = -1;
+    int oppScore = -1;
+    bool auburnWinner = false;
+    bool hasBaseline = false;
+    bool winCelebrated = false;
+    bool lastPollOk = false;
+    String lastError;
+    uint32_t lastPollMs = 0;
+    uint32_t postGameStartedMs = 0;
+};
+
+struct PendingSportsEvent {
+    bool valid = false;
+    String sportKey;
+    int delta = 0;
+    bool isWin = false;
+    int auburnScore = 0;
+    int oppScore = 0;
+    String oppAbbr;
+};
+
+class SportsTracker {
+public:
+    SportsTracker();
+
+    void begin(const SportsConfig& cfg);
+    void updateConfig(const SportsConfig& cfg);
+    void requestImmediatePoll();
+
+    // Called from Core 1 main loop() to apply score celebrations & optional game-day ambiance
+    void loop(LedEngine& leds);
+
+    // Manually trigger a named Auburn celebration ("mbb_1", "mbb_2", "mbb_3", "cfb_1", "cfb_2", "cfb_3", "cfb_td", "win")
+    static bool triggerTestCelebration(LedEngine& leds, const String& preset);
+
+    SportsConfig config() const;
+    TrackedGame basketballSnapshot() const;
+    TrackedGame footballSnapshot() const;
+    bool isAnyGameLive() const;
+
+private:
+    mutable SemaphoreHandle_t mutex_ = nullptr;
+    SportsConfig cfg_;
+    TrackedGame basketball_;
+    TrackedGame football_;
+    PendingSportsEvent pendingEvent_;
+    volatile bool forcePoll_ = false;
+
+    bool ambianceActive_ = false;
+    RoutineState preAmbianceRoutine_;
+
+    static void taskEntry(void* param);
+    void taskLoop();
+
+    void pollGame(TrackedGame& game, bool enabled, uint16_t livePollSec, bool force);
+    bool fetchTeamNextEvent(const String& sportPath, String& outEventId,
+                            String& outShortName, String& outDateIso,
+                            String& outState, String& outDetail,
+                            String& outOppAbbr, int& outAubScore, int& outOppScore,
+                            bool& outAubWinner, String& outErr);
+    bool fetchEventScoreboard(const String& sportPath, const String& eventId,
+                              String& outShortName, String& outDateIso,
+                              String& outState, String& outDetail,
+                              String& outOppAbbr, int& outAubScore, int& outOppScore,
+                              bool& outAubWinner, String& outErr);
+
+    uint32_t nextPollIntervalMs(const TrackedGame& game, uint16_t livePollSec) const;
+    static time_t parseIsoUtc(const String& iso);
+    static void applyEventCelebration(LedEngine& leds, const PendingSportsEvent& ev);
+};

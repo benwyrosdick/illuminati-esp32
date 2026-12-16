@@ -11,8 +11,8 @@ static bool isSafeLedPin(uint8_t pin) {
     return false;
 }
 
-IlluminatiWebServer::IlluminatiWebServer(LedEngine& leds, Storage& storage, WifiManager& wifi)
-    : server_(80), leds_(leds), storage_(storage), wifi_(wifi) {}
+IlluminatiWebServer::IlluminatiWebServer(LedEngine& leds, Storage& storage, WifiManager& wifi, SportsTracker& sports)
+    : server_(80), leds_(leds), storage_(storage), wifi_(wifi), sports_(sports) {}
 
 void IlluminatiWebServer::begin() {
     server_.on("/", HTTP_GET, [this]() { handleRoot(); });
@@ -29,12 +29,23 @@ void IlluminatiWebServer::begin() {
     server_.on("/api/wifi", HTTP_POST, [this]() { handleWifiSave(); });
     server_.on("/api/wifi/reset", HTTP_POST, [this]() { handleWifiReset(); });
 
+    server_.on("/api/sports", HTTP_POST, [this]() { handleSportsUpdate(); });
+    server_.on("/api/sports/refresh", HTTP_POST, [this]() { handleSportsRefresh(); });
+    server_.on("/api/sports/test", HTTP_POST, [this]() { handleSportsTest(); });
+    server_.on("/api/alert", HTTP_POST, [this]() { handleAlertTrigger(); });
+    server_.on("/api/alert/stop", HTTP_POST, [this]() { handleAlertStop(); });
+
     // CORS preflight support for any external frontend (like original illuminati-web)
     server_.on("/api/routine", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
     server_.on("/api/settings", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
     server_.on("/api/test-order", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
     server_.on("/api/wifi", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
     server_.on("/api/wifi/reset", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
+    server_.on("/api/sports", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
+    server_.on("/api/sports/refresh", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
+    server_.on("/api/sports/test", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
+    server_.on("/api/alert", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
+    server_.on("/api/alert/stop", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
 
     // Captive portal probe paths
     auto portalRedirect = [this]() { handleCaptiveOrNotFound(); };
@@ -153,6 +164,34 @@ void IlluminatiWebServer::handleStatus() {
     netObj["rssi"] = wifi_.rssi();
     netObj["time_synced"] = wifi_.isTimeSynced();
     netObj["local_time"] = wifi_.formattedLocalTime();
+
+    JsonObject alertObj = doc["alert"].to<JsonObject>();
+    alertObj["active"] = leds_.isCelebrationActive();
+    alertObj["label"] = leds_.activeCelebrationLabel();
+
+    auto writeGame = [](JsonObject obj, const TrackedGame& g) {
+        obj["sport"] = g.sportKey;
+        obj["label"] = g.sportLabel;
+        obj["event_id"] = g.eventId;
+        obj["short_name"] = g.shortName;
+        obj["state"] = g.statusState;
+        obj["detail"] = g.statusDetail;
+        obj["opp_abbr"] = g.oppAbbr;
+        obj["auburn_score"] = g.auburnScore;
+        obj["opp_score"] = g.oppScore;
+        obj["auburn_winner"] = g.auburnWinner;
+        obj["poll_ok"] = g.lastPollOk;
+        obj["error"] = g.lastError;
+    };
+
+    SportsConfig scfg = sports_.config();
+    JsonObject spObj = doc["sports"].to<JsonObject>();
+    spObj["basketball_enabled"] = scfg.basketballEnabled;
+    spObj["football_enabled"] = scfg.footballEnabled;
+    spObj["game_ambiance"] = scfg.gameAmbiance;
+    spObj["live_poll_sec"] = scfg.livePollSec;
+    writeGame(spObj["basketball"].to<JsonObject>(), sports_.basketballSnapshot());
+    writeGame(spObj["football"].to<JsonObject>(), sports_.footballSnapshot());
 
     sendJson(200, doc);
 }
@@ -439,6 +478,112 @@ void IlluminatiWebServer::handleWifiReset() {
     net.ssid = "";
     net.password = "";
     wifi_.updateConfig(net, true);
+}
+
+void IlluminatiWebServer::handleSportsUpdate() {
+    JsonDocument req;
+    DeserializationError err = deserializeJson(req, server_.arg("plain"));
+    if (err) {
+        JsonDocument res;
+        res["error"] = "Invalid JSON";
+        sendJson(400, res);
+        return;
+    }
+
+    SportsConfig cfg = sports_.config();
+    if (req["basketball_enabled"].is<bool>()) cfg.basketballEnabled = req["basketball_enabled"].as<bool>();
+    if (req["football_enabled"].is<bool>())   cfg.footballEnabled   = req["football_enabled"].as<bool>();
+    if (req["game_ambiance"].is<bool>())      cfg.gameAmbiance      = req["game_ambiance"].as<bool>();
+    if (req["live_poll_sec"].is<int>())       cfg.livePollSec       = constrain(req["live_poll_sec"].as<int>(), 5, 60);
+
+    storage_.saveSports(cfg);
+    sports_.updateConfig(cfg);
+
+    JsonDocument res;
+    res["ok"] = true;
+    sendJson(200, res);
+}
+
+void IlluminatiWebServer::handleSportsRefresh() {
+    sports_.requestImmediatePoll();
+    JsonDocument res;
+    res["ok"] = true;
+    sendJson(200, res);
+}
+
+void IlluminatiWebServer::handleSportsTest() {
+    String preset = server_.arg("preset");
+    if (preset.length() == 0 && server_.hasArg("plain")) {
+        JsonDocument req;
+        if (!deserializeJson(req, server_.arg("plain"))) {
+            preset = req["preset"] | "";
+        }
+    }
+
+    if (!SportsTracker::triggerTestCelebration(leds_, preset)) {
+        JsonDocument res;
+        res["error"] = "Unknown preset (use mbb_1, mbb_2, mbb_3, cfb_1, cfb_2, cfb_3, cfb_td, win)";
+        sendJson(400, res);
+        return;
+    }
+
+    JsonDocument res;
+    res["ok"] = true;
+    res["label"] = leds_.activeCelebrationLabel();
+    sendJson(200, res);
+}
+
+void IlluminatiWebServer::handleAlertTrigger() {
+    JsonDocument req;
+    DeserializationError err = deserializeJson(req, server_.arg("plain"));
+    if (err) {
+        JsonDocument res;
+        res["error"] = "Invalid JSON";
+        sendJson(400, res);
+        return;
+    }
+
+    String label   = req["label"] | "Alert!";
+    String pattern = req["pattern"] | "chase";
+    uint32_t flashMs    = constrain(req["flash_ms"] | 1500, 0, 10000);
+    uint16_t flashInt   = constrain(req["flash_interval_ms"] | 120, 40, 1000);
+    uint32_t durationMs = constrain(req["duration_ms"] | 10000, 1000, 60000);
+    uint16_t delayMs    = constrain(req["delay"] | 75, 15, 500);
+    uint8_t brightness  = constrain(req["brightness"] | 80, 10, 100);
+
+    RGB cols[MAX_COLORS];
+    uint8_t colCount = 0;
+    if (req["colors"].is<JsonArray>()) {
+        for (JsonVariant v : req["colors"].as<JsonArray>()) {
+            if (colCount >= MAX_COLORS) break;
+            if (v.is<JsonArray>()) {
+                JsonArray a = v.as<JsonArray>();
+                if (a.size() >= 3) {
+                    cols[colCount++] = {
+                        static_cast<uint8_t>(constrain(a[0].as<int>(), 0, 255)),
+                        static_cast<uint8_t>(constrain(a[1].as<int>(), 0, 255)),
+                        static_cast<uint8_t>(constrain(a[2].as<int>(), 0, 255))
+                    };
+                }
+            } else if (v.is<const char*>()) {
+                colCount += decodeColorToken(String(v.as<const char*>()), &cols[colCount], MAX_COLORS - colCount);
+            }
+        }
+    }
+
+    leds_.triggerCelebration(label, pattern, cols, colCount, flashMs, flashInt, durationMs, delayMs, 4, 2, brightness);
+
+    JsonDocument res;
+    res["ok"] = true;
+    res["label"] = leds_.activeCelebrationLabel();
+    sendJson(200, res);
+}
+
+void IlluminatiWebServer::handleAlertStop() {
+    leds_.cancelCelebration();
+    JsonDocument res;
+    res["ok"] = true;
+    sendJson(200, res);
 }
 
 void IlluminatiWebServer::handleCaptiveOrNotFound() {

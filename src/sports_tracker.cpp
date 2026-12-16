@@ -1,0 +1,569 @@
+#include "sports_tracker.h"
+#include "config.h"
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+#include <ArduinoJson.h>
+#include <time.h>
+
+static const RGB AUBURN_ORANGE = {229, 96, 0};
+static const RGB AUBURN_NAVY   = {11, 35, 128};
+static const RGB PURE_WHITE    = {255, 255, 255};
+
+SportsTracker::SportsTracker() {
+    mutex_ = xSemaphoreCreateMutex();
+
+    basketball_.sportKey   = "basketball";
+    basketball_.sportLabel = "Auburn Basketball";
+    basketball_.sportPath  = "basketball/mens-college-basketball";
+
+    football_.sportKey     = "football";
+    football_.sportLabel   = "Auburn Football";
+    football_.sportPath    = "football/college-football";
+}
+
+void SportsTracker::begin(const SportsConfig& cfg) {
+    updateConfig(cfg);
+    forcePoll_ = true;
+
+    // Run HTTPS ESPN polling on Core 0 so Core 1 LED animations & WebServer never stutter
+    xTaskCreatePinnedToCore(
+        taskEntry,
+        "SportsTracker",
+        10240,
+        this,
+        1,
+        nullptr,
+        0
+    );
+}
+
+void SportsTracker::updateConfig(const SportsConfig& cfg) {
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(200)) == pdTRUE) {
+        cfg_ = cfg;
+        cfg_.livePollSec = constrain(cfg_.livePollSec, 5, 60);
+        xSemaphoreGive(mutex_);
+    }
+    forcePoll_ = true;
+}
+
+void SportsTracker::requestImmediatePoll() {
+    forcePoll_ = true;
+}
+
+SportsConfig SportsTracker::config() const {
+    SportsConfig copy;
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(100)) == pdTRUE) {
+        copy = cfg_;
+        xSemaphoreGive(mutex_);
+    }
+    return copy;
+}
+
+TrackedGame SportsTracker::basketballSnapshot() const {
+    TrackedGame copy;
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(100)) == pdTRUE) {
+        copy = basketball_;
+        xSemaphoreGive(mutex_);
+    }
+    return copy;
+}
+
+TrackedGame SportsTracker::footballSnapshot() const {
+    TrackedGame copy;
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(100)) == pdTRUE) {
+        copy = football_;
+        xSemaphoreGive(mutex_);
+    }
+    return copy;
+}
+
+bool SportsTracker::isAnyGameLive() const {
+    bool live = false;
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(100)) == pdTRUE) {
+        live = (cfg_.basketballEnabled && basketball_.statusState == "in") ||
+               (cfg_.footballEnabled && football_.statusState == "in");
+        xSemaphoreGive(mutex_);
+    }
+    return live;
+}
+
+void SportsTracker::taskEntry(void* param) {
+    static_cast<SportsTracker*>(param)->taskLoop();
+}
+
+void SportsTracker::taskLoop() {
+    // Brief startup delay so Wi-Fi & mDNS finish coming up first
+    vTaskDelay(pdMS_TO_TICKS(3500));
+
+    while (true) {
+        if (WiFi.status() == WL_CONNECTED) {
+            SportsConfig cfg = config();
+            bool force = forcePoll_;
+            if (force) forcePoll_ = false;
+
+            if (cfg.basketballEnabled) {
+                TrackedGame local = basketballSnapshot();
+                pollGame(local, true, cfg.livePollSec, force);
+            }
+            if (cfg.footballEnabled) {
+                TrackedGame local = footballSnapshot();
+                pollGame(local, true, cfg.livePollSec, force);
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+}
+
+time_t SportsTracker::parseIsoUtc(const String& iso) {
+    // Format: "2026-12-19T21:00Z" or "2026-12-19T21:00:00Z"
+    if (iso.length() < 16) return 0;
+    int yr = iso.substring(0, 4).toInt();
+    int mo = iso.substring(5, 7).toInt();
+    int dy = iso.substring(8, 10).toInt();
+    int hr = iso.substring(11, 13).toInt();
+    int mn = iso.substring(14, 16).toInt();
+    if (yr < 2020 || mo < 1 || mo > 12 || dy < 1 || dy > 31) return 0;
+
+    // Howard Hinnant's days-from-civil algorithm (UTC epoch without TZ side effects)
+    int y = yr - (mo <= 2 ? 1 : 0);
+    int era = (y >= 0 ? y : y - 399) / 400;
+    int yoe = y - era * 400;
+    int doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + dy - 1;
+    int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    int64_t days = static_cast<int64_t>(era) * 146097 + doe - 719468;
+    return static_cast<time_t>(days * 86400LL + hr * 3600LL + mn * 60LL);
+}
+
+uint32_t SportsTracker::nextPollIntervalMs(const TrackedGame& game, uint16_t livePollSec) const {
+    if (!game.lastPollOk) {
+        return 30000;  // Retry after 30s on network glitch
+    }
+    if (game.statusState == "in") {
+        return static_cast<uint32_t>(livePollSec) * 1000UL;
+    }
+    if (game.statusState == "pre") {
+        time_t now = time(nullptr);
+        time_t startUtc = parseIsoUtc(game.eventDateIso);
+        if (now > 1700000000 && startUtc > 0) {
+            int64_t secsUntilStart = static_cast<int64_t>(startUtc) - static_cast<int64_t>(now);
+            if (secsUntilStart <= 1200) {
+                return SPORTS_PREGAME_POLL_MS;  // Within 20 min of tipoff/kickoff
+            }
+            return SPORTS_IDLE_POLL_MS;
+        }
+        return 60000;
+    }
+    // "post" or empty
+    return SPORTS_IDLE_POLL_MS;
+}
+
+static int parseScoreVariant(JsonVariant v) {
+    if (v.is<JsonObject>()) {
+        return v["value"] | -1;
+    }
+    if (v.is<const char*>()) {
+        const char* s = v.as<const char*>();
+        if (s && s[0] != '\0') return atoi(s);
+    }
+    if (v.is<int>()) {
+        return v.as<int>();
+    }
+    return -1;
+}
+
+static void extractCompetitionFields(JsonObject comp,
+                                     String& outState, String& outDetail,
+                                     String& outOppAbbr, int& outAubScore,
+                                     int& outOppScore, bool& outAubWinner) {
+    outState = comp["status"]["type"]["state"] | "";
+    outDetail = comp["status"]["type"]["shortDetail"] | "";
+    outOppAbbr = "";
+    outAubScore = -1;
+    outOppScore = -1;
+    outAubWinner = false;
+
+    JsonArray competitors = comp["competitors"].as<JsonArray>();
+    for (JsonObject c : competitors) {
+        String id = c["id"] | "";
+        String abbr = c["team"]["abbreviation"] | "";
+        int sc = parseScoreVariant(c["score"]);
+        bool win = c["winner"] | false;
+        if (id == AUBURN_TEAM_ID || abbr == "AUB") {
+            outAubScore = sc;
+            outAubWinner = win;
+        } else {
+            outOppAbbr = abbr;
+            outOppScore = sc;
+        }
+    }
+}
+
+bool SportsTracker::fetchTeamNextEvent(const String& sportPath, String& outEventId,
+                                       String& outShortName, String& outDateIso,
+                                       String& outState, String& outDetail,
+                                       String& outOppAbbr, int& outAubScore, int& outOppScore,
+                                       bool& outAubWinner, String& outErr) {
+    WiFiClientSecure client;
+    client.setInsecure();
+    client.setHandshakeTimeout(8);
+
+    HTTPClient http;
+    http.useHTTP10(true);
+    http.setTimeout(8000);
+    String url = "https://site.api.espn.com/apis/site/v2/sports/" + sportPath + "/teams/" + AUBURN_TEAM_ID;
+
+    if (!http.begin(client, url)) {
+        outErr = "HTTP begin failed";
+        return false;
+    }
+    int code = http.GET();
+    if (code != HTTP_CODE_OK) {
+        outErr = "HTTP " + String(code);
+        http.end();
+        return false;
+    }
+
+    JsonDocument filter;
+    JsonObject evF = filter["team"]["nextEvent"][0].to<JsonObject>();
+    evF["id"] = true;
+    evF["shortName"] = true;
+    evF["date"] = true;
+    JsonObject compF = evF["competitions"][0].to<JsonObject>();
+    compF["status"]["type"]["state"] = true;
+    compF["status"]["type"]["shortDetail"] = true;
+    JsonObject cF = compF["competitors"][0].to<JsonObject>();
+    cF["id"] = true;
+    cF["team"]["abbreviation"] = true;
+    cF["score"] = true;
+    cF["winner"] = true;
+
+    JsonDocument doc;
+    DeserializationError derr = deserializeJson(
+        doc, http.getStream(),
+        DeserializationOption::Filter(filter),
+        DeserializationOption::NestingLimit(24));
+    http.end();
+
+    if (derr) {
+        outErr = String("JSON: ") + derr.c_str();
+        return false;
+    }
+
+    JsonArray nextEvents = doc["team"]["nextEvent"].as<JsonArray>();
+    if (nextEvents.size() == 0) {
+        outEventId = "";
+        outShortName = "No upcoming game";
+        outDateIso = "";
+        outState = "";
+        outDetail = "Offseason / TBD";
+        outOppAbbr = "";
+        outAubScore = -1;
+        outOppScore = -1;
+        outAubWinner = false;
+        return true;
+    }
+
+    JsonObject ev = nextEvents[0];
+    outEventId   = ev["id"] | "";
+    outShortName = ev["shortName"] | "";
+    outDateIso   = ev["date"] | "";
+
+    JsonObject comp = ev["competitions"][0];
+    extractCompetitionFields(comp, outState, outDetail, outOppAbbr, outAubScore, outOppScore, outAubWinner);
+    return true;
+}
+
+bool SportsTracker::fetchEventScoreboard(const String& sportPath, const String& eventId,
+                                         String& outShortName, String& outDateIso,
+                                         String& outState, String& outDetail,
+                                         String& outOppAbbr, int& outAubScore, int& outOppScore,
+                                         bool& outAubWinner, String& outErr) {
+    WiFiClientSecure client;
+    client.setInsecure();
+    client.setHandshakeTimeout(8);
+
+    HTTPClient http;
+    http.useHTTP10(true);
+    http.setTimeout(8000);
+    String url = "https://site.api.espn.com/apis/site/v2/sports/" + sportPath + "/scoreboard/" + eventId;
+
+    if (!http.begin(client, url)) {
+        outErr = "HTTP begin failed";
+        return false;
+    }
+    int code = http.GET();
+    if (code != HTTP_CODE_OK) {
+        outErr = "HTTP " + String(code);
+        http.end();
+        return false;
+    }
+
+    JsonDocument filter;
+    filter["id"] = true;
+    filter["shortName"] = true;
+    filter["date"] = true;
+    JsonObject compF = filter["competitions"][0].to<JsonObject>();
+    compF["status"]["type"]["state"] = true;
+    compF["status"]["type"]["shortDetail"] = true;
+    JsonObject cF = compF["competitors"][0].to<JsonObject>();
+    cF["id"] = true;
+    cF["team"]["abbreviation"] = true;
+    cF["score"] = true;
+    cF["winner"] = true;
+
+    JsonDocument doc;
+    DeserializationError derr = deserializeJson(
+        doc, http.getStream(),
+        DeserializationOption::Filter(filter),
+        DeserializationOption::NestingLimit(24));
+    http.end();
+
+    if (derr) {
+        outErr = String("JSON: ") + derr.c_str();
+        return false;
+    }
+
+    outShortName = doc["shortName"] | "";
+    outDateIso   = doc["date"] | "";
+    JsonObject comp = doc["competitions"][0];
+    extractCompetitionFields(comp, outState, outDetail, outOppAbbr, outAubScore, outOppScore, outAubWinner);
+    return true;
+}
+
+void SportsTracker::pollGame(TrackedGame& game, bool enabled, uint16_t livePollSec, bool force) {
+    if (!enabled) return;
+    uint32_t now = millis();
+    uint32_t interval = nextPollIntervalMs(game, livePollSec);
+    if (!force && game.lastPollMs != 0 && (now - game.lastPollMs) < interval) {
+        return;
+    }
+
+    // Decide whether to poll the tracked event directly (live or recent post-game)
+    // or discover Auburn's next event via /teams/2
+    bool trackExistingEvent = false;
+    if (game.eventId.length() > 0) {
+        if (game.statusState == "in") {
+            trackExistingEvent = true;
+        } else if (game.statusState == "post") {
+            if (game.postGameStartedMs == 0 || (now - game.postGameStartedMs) < SPORTS_POSTGAME_HOLD_MS) {
+                trackExistingEvent = true;
+            }
+        } else if (game.statusState == "pre") {
+            time_t utcNow = time(nullptr);
+            time_t startUtc = parseIsoUtc(game.eventDateIso);
+            if (utcNow > 1700000000 && startUtc > 0 && (startUtc - utcNow) <= 1800) {
+                trackExistingEvent = true;
+            }
+        }
+    }
+
+    String newEventId = game.eventId;
+    String shortName, dateIso, state, detail, oppAbbr, err;
+    int aubScore = -1, oppScore = -1;
+    bool aubWinner = false;
+    bool ok = false;
+
+    if (trackExistingEvent) {
+        ok = fetchEventScoreboard(game.sportPath, game.eventId,
+                                  shortName, dateIso, state, detail,
+                                  oppAbbr, aubScore, oppScore, aubWinner, err);
+    } else {
+        ok = fetchTeamNextEvent(game.sportPath, newEventId,
+                                shortName, dateIso, state, detail,
+                                oppAbbr, aubScore, oppScore, aubWinner, err);
+    }
+
+    PendingSportsEvent triggered;
+
+    if (ok) {
+        bool sameEvent = (game.eventId.length() > 0 && game.eventId == newEventId);
+        int prevAubScore = sameEvent ? game.auburnScore : -1;
+        String prevState = sameEvent ? game.statusState : "";
+        bool hadBaseline = sameEvent ? game.hasBaseline : false;
+
+        if (!sameEvent) {
+            game.winCelebrated = false;
+            game.postGameStartedMs = 0;
+        }
+
+        // Detect live Auburn score increase!
+        if (hadBaseline && (state == "in" || state == "post") && aubScore > prevAubScore && prevAubScore >= 0) {
+            triggered.valid = true;
+            triggered.sportKey = game.sportKey;
+            triggered.delta = aubScore - prevAubScore;
+            triggered.isWin = false;
+            triggered.auburnScore = aubScore;
+            triggered.oppScore = max(0, oppScore);
+            triggered.oppAbbr = oppAbbr;
+            Serial.printf("[Sports] %s SCORE! AUB +%d -> %d-%d vs %s\n",
+                          game.sportLabel.c_str(), triggered.delta,
+                          aubScore, oppScore, oppAbbr.c_str());
+        }
+
+        // Detect Auburn victory transition (in -> post)!
+        if (sameEvent && prevState == "in" && state == "post" && !game.winCelebrated) {
+            game.postGameStartedMs = now;
+            if (aubWinner || (aubScore > oppScore && aubScore > 0)) {
+                game.winCelebrated = true;
+                triggered.valid = true;
+                triggered.sportKey = game.sportKey;
+                triggered.delta = 0;
+                triggered.isWin = true;
+                triggered.auburnScore = aubScore;
+                triggered.oppScore = max(0, oppScore);
+                triggered.oppAbbr = oppAbbr;
+                Serial.printf("[Sports] %s VICTORY! War Eagle! %d-%d vs %s\n",
+                              game.sportLabel.c_str(), aubScore, oppScore, oppAbbr.c_str());
+            }
+        }
+
+        game.eventId = newEventId;
+        game.shortName = shortName;
+        game.eventDateIso = dateIso;
+        game.statusState = state;
+        game.statusDetail = detail;
+        game.oppAbbr = oppAbbr;
+        game.auburnScore = aubScore;
+        game.oppScore = oppScore;
+        game.auburnWinner = aubWinner;
+        game.hasBaseline = true;
+        game.lastPollOk = true;
+        game.lastError = "";
+        game.lastPollMs = now;
+
+        Serial.printf("[Sports] %s: %s (%s) %d-%d\n",
+                      game.sportLabel.c_str(), game.shortName.c_str(),
+                      game.statusDetail.c_str(), game.auburnScore, game.oppScore);
+    } else {
+        game.lastPollOk = false;
+        game.lastError = err;
+        game.lastPollMs = now;
+        Serial.printf("[Sports] %s poll error: %s\n", game.sportLabel.c_str(), err.c_str());
+    }
+
+    // Commit updated snapshot + any triggered event atomically
+    if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(200)) == pdTRUE) {
+        if (game.sportKey == "basketball") {
+            basketball_ = game;
+        } else {
+            football_ = game;
+        }
+        if (triggered.valid) {
+            pendingEvent_ = triggered;
+        }
+        xSemaphoreGive(mutex_);
+    }
+}
+
+void SportsTracker::applyEventCelebration(LedEngine& leds, const PendingSportsEvent& ev) {
+    const RGB orangeBlue[]      = {AUBURN_ORANGE, AUBURN_NAVY};
+    const RGB orangeWhiteBlue[] = {AUBURN_ORANGE, PURE_WHITE, AUBURN_NAVY};
+
+    if (ev.isWin) {
+        String label = "WAR EAGLE VICTORY! (" + String(ev.auburnScore) + "-" + String(ev.oppScore) + ")";
+        leds.triggerCelebration(label, "twinkle", orangeWhiteBlue, 3,
+                                3500, 80, 45000, 60, 3, 0, 90);
+        return;
+    }
+
+    if (ev.sportKey == "basketball") {
+        if (ev.delta >= 3) {
+            String label = "Auburn 3-POINTER! (+" + String(ev.delta) + ")";
+            leds.triggerCelebration(label, "trails", orangeWhiteBlue, 3,
+                                    2200, 85, 14000, 45, 14, 0, 85);
+        } else if (ev.delta == 2) {
+            leds.triggerCelebration("Auburn Bucket! (+2)", "chase", orangeBlue, 2,
+                                    1400, 120, 10000, 70, 4, 2, 80);
+        } else {
+            leds.triggerCelebration("Auburn Free Throw! (+1)", "chase", orangeBlue, 2,
+                                    900, 150, 6500, 90, 3, 2, 75);
+        }
+    } else {
+        // Football
+        if (ev.delta >= 6) {
+            String label = "TOUCHDOWN AUBURN! (+" + String(ev.delta) + ")";
+            leds.triggerCelebration(label, "trails", orangeWhiteBlue, 3,
+                                    3000, 80, 20000, 40, 16, 0, 90);
+        } else if (ev.delta >= 3) {
+            leds.triggerCelebration("Auburn Field Goal! (+3)", "chase", orangeWhiteBlue, 3,
+                                    1800, 110, 12000, 60, 4, 2, 85);
+        } else if (ev.delta == 2) {
+            leds.triggerCelebration("Auburn +2! (2-Pt / Safety)", "chase", orangeBlue, 2,
+                                    1500, 120, 10000, 65, 4, 2, 80);
+        } else {
+            leds.triggerCelebration("Auburn Extra Point! (+1)", "chase", orangeBlue, 2,
+                                    900, 150, 6000, 90, 3, 2, 75);
+        }
+    }
+}
+
+bool SportsTracker::triggerTestCelebration(LedEngine& leds, const String& preset) {
+    PendingSportsEvent ev;
+    ev.valid = true;
+    ev.auburnScore = 78;
+    ev.oppScore = 72;
+    ev.oppAbbr = "BAMA";
+
+    if (preset == "mbb_1") {
+        ev.sportKey = "basketball"; ev.delta = 1;
+    } else if (preset == "mbb_2") {
+        ev.sportKey = "basketball"; ev.delta = 2;
+    } else if (preset == "mbb_3") {
+        ev.sportKey = "basketball"; ev.delta = 3;
+    } else if (preset == "cfb_1") {
+        ev.sportKey = "football"; ev.delta = 1;
+    } else if (preset == "cfb_2") {
+        ev.sportKey = "football"; ev.delta = 2;
+    } else if (preset == "cfb_3") {
+        ev.sportKey = "football"; ev.delta = 3;
+    } else if (preset == "cfb_td") {
+        ev.sportKey = "football"; ev.delta = 6;
+    } else if (preset == "win") {
+        ev.sportKey = "basketball"; ev.isWin = true;
+    } else {
+        return false;
+    }
+    applyEventCelebration(leds, ev);
+    return true;
+}
+
+void SportsTracker::loop(LedEngine& leds) {
+    PendingSportsEvent ev;
+    bool wantAmbiance = false;
+
+    if (xSemaphoreTake(mutex_, 0) == pdTRUE) {
+        if (pendingEvent_.valid) {
+            ev = pendingEvent_;
+            pendingEvent_.valid = false;
+        }
+        bool live = (cfg_.basketballEnabled && basketball_.statusState == "in") ||
+                    (cfg_.footballEnabled && football_.statusState == "in");
+        wantAmbiance = cfg_.gameAmbiance && live;
+        xSemaphoreGive(mutex_);
+    }
+
+    // Manage optional live Game-Day Ambiance cleanly
+    if (wantAmbiance && !ambianceActive_) {
+        preAmbianceRoutine_ = leds.state();
+        RoutineState aub;
+        LedEngine::applyRoutineDefaults("fade", aub);
+        aub.brightness = max<uint8_t>(preAmbianceRoutine_.brightness, 45);
+        aub.delayMs = 120;
+        aub.length = 40;
+        aub.colorCount = 2;
+        aub.colors[0] = AUBURN_ORANGE;
+        aub.colors[1] = AUBURN_NAVY;
+        leds.setRoutine(aub, false);
+        ambianceActive_ = true;
+        Serial.println("[Sports] Game-day ambiance activated");
+    } else if (!wantAmbiance && ambianceActive_) {
+        leds.setRoutine(preAmbianceRoutine_, false);
+        ambianceActive_ = false;
+        Serial.println("[Sports] Game-day ambiance ended; restored previous routine");
+    }
+
+    if (ev.valid) {
+        applyEventCelebration(leds, ev);
+    }
+}

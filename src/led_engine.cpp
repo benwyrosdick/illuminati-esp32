@@ -116,6 +116,7 @@ void LedEngine::applyHardware(const HardwareConfig& hw) {
 
 void LedEngine::setRoutine(const RoutineState& newState, bool preserveSequence) {
     testActive_ = false;
+    alertActive_ = false;
 
     String prevName = state_.name;
     state_ = newState;
@@ -157,6 +158,7 @@ void LedEngine::setRoutine(const RoutineState& newState, bool preserveSequence) 
 }
 
 void LedEngine::startColorOrderTest(uint32_t durationMs) {
+    alertActive_ = false;
     testActive_ = true;
     testEndMs_ = millis() + durationMs;
 
@@ -178,6 +180,133 @@ void LedEngine::startColorOrderTest(uint32_t durationMs) {
                 break;
         }
     }
+    strip_.show();
+}
+
+void LedEngine::triggerCelebration(const String& label,
+                                   const String& patternName,
+                                   const RGB* colors,
+                                   uint8_t colorCount,
+                                   uint32_t flashMs,
+                                   uint16_t flashIntervalMs,
+                                   uint32_t totalMs,
+                                   uint16_t patternDelayMs,
+                                   uint16_t patternLength,
+                                   uint16_t patternSurround,
+                                   uint8_t minBrightness) {
+    testActive_ = false;
+    alertActive_ = true;
+    alertLabel_ = label;
+    alertPattern_ = patternName;
+    alertPattern_.toLowerCase();
+
+    alertColorCount_ = min<uint8_t>(colorCount, MAX_COLORS);
+    if (alertColorCount_ == 0) {
+        alertColors_[0] = {229, 96, 0};   // Auburn Orange
+        alertColors_[1] = {11, 35, 128};  // Auburn Navy
+        alertColorCount_ = 2;
+    } else {
+        for (uint8_t i = 0; i < alertColorCount_; ++i) {
+            alertColors_[i] = colors[i];
+        }
+    }
+
+    // Build enumerated pattern for chase/twinkle
+    alertEnumeratedCount_ = 0;
+    uint16_t len = max<uint16_t>(1, patternLength);
+    for (uint8_t c = 0; c < alertColorCount_; ++c) {
+        for (uint16_t l = 0; l < len && alertEnumeratedCount_ < MAX_ENUMERATED_COLORS; ++l) {
+            alertEnumerated_[alertEnumeratedCount_++] = alertColors_[c];
+        }
+    }
+    for (uint16_t s = 0; s < patternSurround && alertEnumeratedCount_ < MAX_ENUMERATED_COLORS; ++s) {
+        alertEnumerated_[alertEnumeratedCount_++] = {0, 0, 0};
+    }
+    if (alertEnumeratedCount_ == 0) {
+        alertEnumerated_[0] = {229, 96, 0};
+        alertEnumeratedCount_ = 1;
+    }
+
+    uint32_t now = millis();
+    alertStartMs_ = now;
+    alertFlashEndMs_ = now + flashMs;
+    alertEndMs_ = now + max<uint32_t>(totalMs, flashMs + 1000);
+    alertFlashIntervalMs_ = max<uint16_t>(40, flashIntervalMs);
+    alertPatternDelayMs_ = max<uint16_t>(15, patternDelayMs);
+    alertPatternLength_ = max<uint16_t>(2, patternLength);
+    alertLastTickMs_ = 0;
+    alertSequence_ = 0;
+    alertBrightness_ = max<uint8_t>(state_.brightness, constrain(minBrightness, 1, 100));
+
+    strip_.setBrightness(map(alertBrightness_, 0, 100, 0, 255));
+    Serial.printf("[Alert] Triggered '%s' (%s, %lums)\n",
+                  alertLabel_.c_str(), alertPattern_.c_str(),
+                  static_cast<unsigned long>(totalMs));
+}
+
+void LedEngine::cancelCelebration() {
+    if (!alertActive_) return;
+    alertActive_ = false;
+    strip_.setBrightness(map(state_.brightness, 0, 100, 0, 255));
+    forceImmediateTick_ = true;
+}
+
+void LedEngine::tickCelebration(uint32_t now) {
+    if (static_cast<int32_t>(now - alertEndMs_) >= 0) {
+        cancelCelebration();
+        return;
+    }
+
+    if (static_cast<int32_t>(now - alertFlashEndMs_) < 0) {
+        // Phase 1: attention-grabbing flash bursts
+        if (alertLastTickMs_ != 0 && (now - alertLastTickMs_) < alertFlashIntervalMs_) {
+            return;
+        }
+        alertLastTickMs_ = now;
+        if (alertSequence_ % 2 == 0) {
+            uint8_t idx = (alertSequence_ / 2) % alertColorCount_;
+            fillAll(alertColors_[idx]);
+        } else {
+            strip_.clear();
+        }
+        alertSequence_++;
+        strip_.show();
+        return;
+    }
+
+    // Phase 2: Auburn celebration pattern
+    if (alertLastTickMs_ != 0 && (now - alertLastTickMs_) < alertPatternDelayMs_) {
+        return;
+    }
+    alertLastTickMs_ = now;
+
+    if (alertPattern_ == "trails") {
+        int32_t len = max<int32_t>(alertPatternLength_, 2);
+        for (uint16_t i = 0; i < hw_.numPixels; ++i) {
+            int32_t stepPos = static_cast<int32_t>(i) + alertSequence_;
+            size_t colorIdx = (stepPos / len) % alertColorCount_;
+            float frac = 1.0f - static_cast<float>(stepPos % len) / static_cast<float>(len - 1);
+            float h, s, v;
+            rgbToHsv(alertColors_[colorIdx], h, s, v);
+            setPixel(i, hsvToRgb(h, s, v * frac));
+        }
+    } else if (alertPattern_ == "twinkle") {
+        uint16_t updates = max<uint16_t>(2, hw_.numPixels / 5);
+        for (uint16_t k = 0; k < updates; ++k) {
+            uint16_t pos = static_cast<uint16_t>(randomRange(hw_.numPixels));
+            RGB base = alertEnumerated_[pos % alertEnumeratedCount_];
+            float h, s, v;
+            rgbToHsv(base, h, s, v);
+            setPixel(pos, hsvToRgb(h, s, v * randomFloat(0.25f, 1.0f)));
+        }
+    } else {
+        // Default: high-energy chase
+        for (uint16_t i = 0; i < hw_.numPixels; ++i) {
+            size_t idx = (static_cast<size_t>(i) + static_cast<size_t>(alertSequence_)) % alertEnumeratedCount_;
+            setPixel(i, alertEnumerated_[idx]);
+        }
+    }
+    alertSequence_++;
     strip_.show();
 }
 
@@ -274,6 +403,11 @@ void LedEngine::loop() {
         } else {
             return;
         }
+    }
+
+    if (alertActive_) {
+        tickCelebration(now);
+        return;
     }
 
     if (!forceImmediateTick_ && (now - lastTickMs_) < state_.delayMs) {

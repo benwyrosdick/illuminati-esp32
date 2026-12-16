@@ -26,3 +26,11 @@
 
 // Debounce delay before persisting routine changes to NVS flash
 #define STATE_SAVE_DELAY_MS     2000
+
+// Auburn Tigers (ESPN Team ID 2 for both Men's Basketball and Football)
+#define AUBURN_TEAM_ID          "2"
+#define DEFAULT_SPORTS_POLL_SEC 10
+#define SPORTS_IDLE_POLL_MS     300000  // 5 minutes when next game is far away
+#define SPORTS_PREGAME_POLL_MS  30000   // 30 seconds near tipoff/kickoff
+#define SPORTS_POSTGAME_HOLD_MS 900000  // Hold final score for 15 minutes
+

@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include "led_engine.h"
+#include "sports_tracker.h"
 
 struct NetworkConfig {
     String ssid = "";
@@ -21,4 +22,7 @@ public:
     void loadNetwork(NetworkConfig& net);
     void saveNetwork(const NetworkConfig& net);
     void clearWifiCredentials();
+
+    void loadSports(SportsConfig& cfg);
+    void saveSports(const SportsConfig& cfg);
 };

@@ -77,6 +77,21 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
 .toast.show{opacity:1}
 .hidden{display:none!important}
 .preview-bar{height:8px;border-radius:999px;margin-bottom:14px;background:var(--card2);border:1px solid var(--border)}
+.alert-banner{background:linear-gradient(135deg,rgba(229,96,0,.28),rgba(11,35,128,.45));border:1px solid #e56000;color:#fff;padding:12px 14px;border-radius:var(--radius);margin-bottom:14px;display:none;align-items:center;justify-content:space-between;gap:10px;font-weight:700}
+.alert-banner.show{display:flex}
+.sports-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+@media(max-width:560px){.sports-grid{grid-template-columns:1fr}}
+.game-card{background:linear-gradient(160deg,rgba(11,35,128,.35),var(--card));border:1px solid rgba(229,96,0,.35);border-radius:var(--radius);padding:15px}
+.game-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px}
+.game-title{font-weight:700;font-size:.95rem}
+.badge{font-size:.7rem;font-weight:800;letter-spacing:.6px;text-transform:uppercase;padding:3px 8px;border-radius:999px;background:var(--card2);color:var(--muted);border:1px solid var(--border)}
+.badge.live{background:rgba(229,96,0,.25);color:#ff944d;border-color:#e56000}
+.badge.final{background:rgba(52,211,153,.15);color:var(--ok);border-color:rgba(52,211,153,.4)}
+.matchup{font-size:1.15rem;font-weight:800;margin-bottom:4px}
+.score-line{font-size:1.45rem;font-weight:800;color:#ff944d;font-variant-numeric:tabular-nums;margin:4px 0}
+.aub-btn{background:linear-gradient(135deg,#e56000,#b84600);border:none;color:#fff}
+.aub-navy{background:linear-gradient(135deg,#173fa8,#0b2380);border:1px solid rgba(229,96,0,.5);color:#fff}
+.test-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px}
 </style>
 </head>
 <body>
@@ -93,7 +108,13 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
 <main>
   <div class="tabs">
     <button class="tab active" id="tabLights" onclick="showTab('lights')">Lights</button>
+    <button class="tab" id="tabSports" onclick="showTab('sports')">Auburn Sports</button>
     <button class="tab" id="tabSettings" onclick="showTab('settings')">Settings</button>
+  </div>
+
+  <div class="alert-banner" id="alertBanner">
+    <span id="alertText">War Eagle!</span>
+    <button class="btn sm" onclick="stopAlert()">Stop</button>
   </div>
 
   <div class="banner" id="apBanner">
@@ -192,6 +213,82 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
       <div class="ctrl toggle-row" data-param="reverse">
         <label for="reverseChk" style="font-weight:600">Reverse Direction</label>
         <input type="checkbox" id="reverseChk" onchange="setParam('reverse', this.checked)">
+      </div>
+    </div>
+  </section>
+
+  <!-- SPORTS VIEW -->
+  <section id="viewSports" class="hidden">
+    <div class="sports-grid">
+      <div class="game-card" id="mbbCard">
+        <div class="game-top">
+          <span class="game-title">Men's Basketball</span>
+          <span class="badge" id="mbbBadge">—</span>
+        </div>
+        <div class="matchup" id="mbbMatchup">Loading...</div>
+        <div class="score-line hidden" id="mbbScore"></div>
+        <div class="hint" id="mbbDetail">Waiting for Wi-Fi...</div>
+      </div>
+
+      <div class="game-card" id="cfbCard">
+        <div class="game-top">
+          <span class="game-title">Football</span>
+          <span class="badge" id="cfbBadge">—</span>
+        </div>
+        <div class="matchup" id="cfbMatchup">Loading...</div>
+        <div class="score-line hidden" id="cfbScore"></div>
+        <div class="hint" id="cfbDetail">Waiting for Wi-Fi...</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Live Score Tracking</h2>
+        <button class="btn sm" onclick="refreshSports()">Refresh Now</button>
+      </div>
+      <div class="toggle-row">
+        <label for="spMbb" style="font-weight:600">Track Auburn Basketball</label>
+        <input type="checkbox" id="spMbb" checked>
+      </div>
+      <div class="toggle-row">
+        <label for="spCfb" style="font-weight:600">Track Auburn Football</label>
+        <input type="checkbox" id="spCfb" checked>
+      </div>
+      <div class="toggle-row">
+        <div>
+          <label for="spAmb" style="font-weight:600">Game-Day Ambiance</label>
+          <div class="hint">Slow Auburn orange &amp; blue fade while a game is live</div>
+        </div>
+        <input type="checkbox" id="spAmb">
+      </div>
+      <div class="field" style="margin-top:12px">
+        <label for="spPoll">Live Game Poll Interval (seconds)</label>
+        <input type="number" id="spPoll" min="5" max="60" value="10">
+      </div>
+      <div class="actions">
+        <button class="btn aub-btn" onclick="saveSports()">Save Sports Settings</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Test Celebrations</h2>
+        <span class="hint">Restores previous lights after playing</span>
+      </div>
+      <div class="hint" style="margin-bottom:8px">Basketball</div>
+      <div class="test-grid" style="margin-bottom:14px">
+        <button class="btn aub-navy" onclick="testSports('mbb_1')">Free Throw (+1)</button>
+        <button class="btn aub-btn" onclick="testSports('mbb_2')">2-Pointer (+2)</button>
+        <button class="btn aub-btn" onclick="testSports('mbb_3')">3-Pointer (+3)</button>
+      </div>
+      <div class="hint" style="margin-bottom:8px">Football &amp; Victory</div>
+      <div class="test-grid">
+        <button class="btn aub-navy" onclick="testSports('cfb_1')">Extra Point (+1)</button>
+        <button class="btn aub-navy" onclick="testSports('cfb_2')">2-Pt / Safety (+2)</button>
+        <button class="btn aub-btn" onclick="testSports('cfb_3')">Field Goal (+3)</button>
+        <button class="btn aub-btn" onclick="testSports('cfb_td')">Touchdown (+6)</button>
+        <button class="btn primary" onclick="testSports('win')">War Eagle Win!</button>
+        <button class="btn danger" onclick="stopAlert()">Stop Celebration</button>
       </div>
     </div>
   </section>
@@ -322,6 +419,7 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
 
 <script>
 let state = null;
+let currentTab = 'lights';
 let lastActiveRoutine = 'rainbow';
 let updateTimer = null;
 
@@ -347,10 +445,14 @@ function toast(msg){
 }
 
 function showTab(tab){
+  currentTab = tab;
   document.getElementById('viewLights').classList.toggle('hidden', tab !== 'lights');
+  document.getElementById('viewSports').classList.toggle('hidden', tab !== 'sports');
   document.getElementById('viewSettings').classList.toggle('hidden', tab !== 'settings');
   document.getElementById('tabLights').classList.toggle('active', tab === 'lights');
+  document.getElementById('tabSports').classList.toggle('active', tab === 'sports');
   document.getElementById('tabSettings').classList.toggle('active', tab === 'settings');
+  if(tab === 'sports') loadStatus();
 }
 
 function rgbStr(c){ return `rgb(${c[0]},${c[1]},${c[2]})`; }
@@ -513,6 +615,132 @@ function renderAll(){
   document.getElementById('wifiStatusText').textContent = net.ap_mode
     ? `Setup AP (${net.ip})`
     : `Connected to ${net.ssid} (${net.ip}, ${net.rssi} dBm)`;
+
+  // Alert banner
+  const ab = document.getElementById('alertBanner');
+  if(state.alert && state.alert.active){
+    document.getElementById('alertText').textContent = state.alert.label || 'Celebration active!';
+    ab.classList.add('show');
+  }else{
+    ab.classList.remove('show');
+  }
+
+  // Sports cards & settings
+  if(state.sports){
+    renderGameCard('mbb', state.sports.basketball, state.sports.basketball_enabled, net.connected);
+    renderGameCard('cfb', state.sports.football, state.sports.football_enabled, net.connected);
+    if(!document.getElementById('spPoll').dataset.init){
+      document.getElementById('spPoll').dataset.init = '1';
+      document.getElementById('spMbb').checked = !!state.sports.basketball_enabled;
+      document.getElementById('spCfb').checked = !!state.sports.football_enabled;
+      document.getElementById('spAmb').checked = !!state.sports.game_ambiance;
+      document.getElementById('spPoll').value = state.sports.live_poll_sec || 10;
+    }
+  }
+}
+
+function renderGameCard(prefix, g, enabled, wifiConnected){
+  const badge = document.getElementById(prefix + 'Badge');
+  const matchup = document.getElementById(prefix + 'Matchup');
+  const score = document.getElementById(prefix + 'Score');
+  const detail = document.getElementById(prefix + 'Detail');
+
+  if(!enabled){
+    badge.textContent = 'OFF';
+    badge.className = 'badge';
+    matchup.textContent = 'Tracking paused';
+    score.classList.add('hidden');
+    detail.textContent = 'Enable below to track live scores';
+    return;
+  }
+  if(!wifiConnected){
+    badge.textContent = 'NO WI-FI';
+    badge.className = 'badge';
+    matchup.textContent = 'Connect to home Wi-Fi';
+    score.classList.add('hidden');
+    detail.textContent = 'Live ESPN polling starts once online';
+    return;
+  }
+  if(!g || (!g.poll_ok && !g.short_name)){
+    badge.textContent = g && g.error ? 'RETRYING' : 'SYNCING';
+    badge.className = 'badge';
+    matchup.textContent = 'Checking ESPN...';
+    score.classList.add('hidden');
+    detail.textContent = g && g.error ? g.error : 'Fetching Auburn schedule';
+    return;
+  }
+
+  matchup.textContent = g.short_name || 'Auburn Tigers';
+  detail.textContent = g.detail || '';
+
+  if(g.state === 'in'){
+    badge.textContent = 'LIVE';
+    badge.className = 'badge live';
+    score.textContent = `AUB ${Math.max(0,g.auburn_score)} – ${g.opp_abbr || 'OPP'} ${Math.max(0,g.opp_score)}`;
+    score.classList.remove('hidden');
+  }else if(g.state === 'post'){
+    badge.textContent = g.auburn_winner ? 'WIN' : 'FINAL';
+    badge.className = 'badge final';
+    score.textContent = `AUB ${Math.max(0,g.auburn_score)} – ${g.opp_abbr || 'OPP'} ${Math.max(0,g.opp_score)}`;
+    score.classList.remove('hidden');
+  }else{
+    badge.textContent = 'UPCOMING';
+    badge.className = 'badge';
+    score.classList.add('hidden');
+  }
+}
+
+async function saveSports(){
+  const payload = {
+    basketball_enabled: document.getElementById('spMbb').checked,
+    football_enabled: document.getElementById('spCfb').checked,
+    game_ambiance: document.getElementById('spAmb').checked,
+    live_poll_sec: +document.getElementById('spPoll').value
+  };
+  try{
+    await fetch('/api/sports', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(payload)
+    });
+    toast('Sports settings saved!');
+    setTimeout(loadStatus, 1200);
+  }catch(e){
+    toast('Failed to save sports settings');
+  }
+}
+
+async function refreshSports(){
+  try{
+    await fetch('/api/sports/refresh', {method:'POST'});
+    toast('Polling ESPN...');
+    setTimeout(loadStatus, 2500);
+  }catch(e){
+    toast('Refresh failed');
+  }
+}
+
+async function testSports(preset){
+  try{
+    const res = await fetch('/api/sports/test', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({preset})
+    });
+    const d = await res.json();
+    toast(d.label || 'Celebration triggered!');
+    loadStatus();
+  }catch(e){
+    toast('Test trigger failed');
+  }
+}
+
+async function stopAlert(){
+  try{
+    await fetch('/api/alert/stop', {method:'POST'});
+    toast('Celebration stopped');
+    loadStatus();
+  }catch(e){}
 }
 
 function syncControl(idPrefix, val){
@@ -712,8 +940,11 @@ async function resetWifi(){
 
 loadStatus();
 setInterval(()=>{
-  if(state && state.routine.name === 'clock') loadStatus();
-}, 15000);
+  if(!state) return;
+  if(currentTab === 'sports' || (state.alert && state.alert.active) || state.routine.name === 'clock'){
+    loadStatus();
+  }
+}, 5000);
 </script>
 </body>
 </html>

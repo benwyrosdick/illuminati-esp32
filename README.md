@@ -25,13 +25,16 @@ Connect the two control wires from your LED strip to the ESP32:
 ## Features
 
 - **All 10 original routines**: `off`, `solid`, `chase`, `cycle`, `fade`, `flicker`, `rainbow`, `trails`, `twinkle`, `clock` (NTP-synced local time)
+- **Live Auburn Basketball & Football tracking**: Background ESPN polling (Core 0, no animation stutter) that detects live Auburn scores (`+1`, `+2`, `+3`, touchdowns, and wins), flashes + plays an Auburn orange & blue celebration overlay, and automatically restores your previous lights. Includes an optional **Game-Day Ambiance** toggle and instant **Test Celebration** buttons in the **Auburn Sports** tab.
 - **Built-in palette & themes**: `mardi_gras`, `rainbow`, `xmas`, `easter`, `rgb`, `auburn`, plus custom color picker
 - **Live runtime configuration**: Pixel count, GPIO pin, RGB/RGBW color order, clock top light & direction, mDNS hostname, and timezone all saved to NVS flash
-- **Backward-compatible REST API**:
-  - `GET /api/status` — Full status, routines, colors, themes, hardware & network info
+- **REST & Webhook API**:
+  - `GET /api/status` — Full status, routines, colors, themes, hardware, network, and live Auburn sports state
   - `GET /off` — Turn lights off
   - `GET /routine/<name>?color=ff0000&color=00ff00&brightness=50&delay=100...` — Legacy `illuminati` query API
   - `POST /api/routine` — JSON routine update
+  - `POST /api/sports` / `POST /api/sports/refresh` / `POST /api/sports/test` — Configure, poll, or preview Auburn celebrations
+  - `POST /api/alert` / `POST /api/alert/stop` — Trigger or cancel a temporary flash + pattern celebration overlay from any external webhook
   - `POST /api/settings` — Update hardware/hostname/timezone
   - `POST /api/test-order` — Run 6-second R-G-B-W channel order test
 

@@ -3,12 +3,14 @@
 #include "led_engine.h"
 #include "storage.h"
 #include "wifi_manager.h"
+#include "sports_tracker.h"
 #include "web_server.h"
 
 static Storage storage;
 static LedEngine ledEngine;
 static WifiManager wifiManager;
-static IlluminatiWebServer webServer(ledEngine, storage, wifiManager);
+static SportsTracker sportsTracker;
+static IlluminatiWebServer webServer(ledEngine, storage, wifiManager, sportsTracker);
 
 static bool resetBtnHeld = false;
 static uint32_t resetBtnPressedAt = 0;
@@ -47,25 +49,34 @@ void setup() {
     HardwareConfig hw;
     RoutineState routine;
     NetworkConfig net;
+    SportsConfig sportsCfg;
 
     storage.loadHardware(hw);
     storage.loadRoutine(routine);
     storage.loadNetwork(net);
+    storage.loadSports(sportsCfg);
 
     Serial.printf("[LED] Pin=GPIO%u, Pixels=%u, Order=%s, Top=%u, Dir=%s\n",
                   hw.dataPin, hw.numPixels, hw.pixelOrder.c_str(),
                   hw.topLight, hw.clockwise ? "cw" : "ccw");
     Serial.printf("[LED] Initial routine='%s', brightness=%u%%, colors=%u\n",
                   routine.name.c_str(), routine.brightness, routine.colorCount);
+    Serial.printf("[Sports] Auburn MBB=%s, CFB=%s, Ambiance=%s, Poll=%us\n",
+                  sportsCfg.basketballEnabled ? "on" : "off",
+                  sportsCfg.footballEnabled ? "on" : "off",
+                  sportsCfg.gameAmbiance ? "on" : "off",
+                  sportsCfg.livePollSec);
 
     ledEngine.begin(hw, routine);
     wifiManager.begin(net);
+    sportsTracker.begin(sportsCfg);
     webServer.begin();
 }
 
 void loop() {
     wifiManager.loop();
     webServer.loop();
+    sportsTracker.loop(ledEngine);
     ledEngine.loop();
     pollResetButton();
 

@@ -9,6 +9,7 @@ void WifiManager::begin(const NetworkConfig& cfg) {
     cfg_ = cfg;
     WiFi.setAutoReconnect(true);
     WiFi.persistent(false);
+    WiFi.setSleep(false);  // Keep HTTP and mDNS fast and reliable even on weak Wi-Fi signals
 
     if (cfg_.ssid.length() > 0) {
         startStaConnect();
@@ -157,8 +158,21 @@ void WifiManager::loop() {
             staConnecting_ = false;
             startSetupAp();
         }
-    } else if (!apActive_ && WiFi.status() == WL_CONNECTED && !servicesStarted_) {
-        startNetworkServices();
+    } else if (!apActive_ && WiFi.status() == WL_CONNECTED) {
+        lastDisconnectedMs_ = 0;
+        if (!servicesStarted_) {
+            startNetworkServices();
+        }
+    } else if (!apActive_ && cfg_.ssid.length() > 0 && WiFi.status() != WL_CONNECTED) {
+        if (lastDisconnectedMs_ == 0) {
+            lastDisconnectedMs_ = millis();
+            Serial.println("[WiFi] Connection lost; waiting to auto-reconnect...");
+        } else if (millis() - lastDisconnectedMs_ > 15000) {
+            Serial.printf("[WiFi] Still disconnected; reconnecting to '%s'...\n", cfg_.ssid.c_str());
+            lastDisconnectedMs_ = millis();
+            WiFi.disconnect();
+            WiFi.begin(cfg_.ssid.c_str(), cfg_.password.c_str());
+        }
     }
 
     if (servicesStarted_ && WiFi.status() == WL_CONNECTED) {

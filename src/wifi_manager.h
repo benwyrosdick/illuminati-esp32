@@ -30,6 +30,7 @@ private:
     bool staConnecting_ = false;
     bool servicesStarted_ = false;
     uint32_t connectStartMs_ = 0;
+    uint32_t lastDisconnectedMs_ = 0;
 
     bool pendingReconnect_ = false;
     uint32_t pendingReconnectAtMs_ = 0;

@@ -1,0 +1,237 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Illuminati ESP32 API",
+    "version": "1.0.0",
+    "description": "REST API for controlling Illuminati NeoPixel LED routines, celebration alert overlays, Auburn live sports tracking, hardware settings, and Wi-Fi."
+  },
+  "paths": {
+    "/api/status": {
+      "get": {
+        "summary": "Get full device status",
+        "description": "Returns current routine, available routines, named colors, themes, hardware config, network status, active alert, and Auburn sports snapshots.",
+        "responses": { "200": { "description": "JSON status object" } }
+      }
+    },
+    "/off": {
+      "get": {
+        "summary": "Turn all LEDs off (legacy)",
+        "responses": { "200": { "description": "Updated routine state" } }
+      }
+    },
+    "/routine/{name}": {
+      "get": {
+        "summary": "Set routine via query parameters (legacy)",
+        "parameters": [
+          { "name": "name", "in": "path", "required": true, "schema": { "type": "string", "enum": ["off","chase","cycle","fade","flicker","rainbow","solid","trails","twinkle","clock"] } },
+          { "name": "color", "in": "query", "description": "Repeatable. Theme name, color name, 6-char hex, or hue degrees.", "schema": { "type": "string" } },
+          { "name": "brightness", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100 } },
+          { "name": "delay", "in": "query", "schema": { "type": "integer", "minimum": 5, "maximum": 2000 } },
+          { "name": "length", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100 } },
+          { "name": "spacing", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 50 } },
+          { "name": "surround_spacing", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 50 } },
+          { "name": "spread", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 180 } },
+          { "name": "reverse", "in": "query", "schema": { "type": "boolean" } }
+        ],
+        "responses": { "200": { "description": "Updated routine state" }, "400": { "description": "Unknown routine" } }
+      }
+    },
+    "/api/routine": {
+      "post": {
+        "summary": "Set routine and parameters via JSON",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string", "enum": ["off","chase","cycle","fade","flicker","rainbow","solid","trails","twinkle","clock"] },
+                  "colors": { "type": "array", "description": "Array of [r,g,b] tuples or color/theme/hex strings" },
+                  "brightness": { "type": "integer", "minimum": 1, "maximum": 100 },
+                  "delay": { "type": "integer", "minimum": 5, "maximum": 2000 },
+                  "length": { "type": "integer", "minimum": 1, "maximum": 100 },
+                  "spacing": { "type": "integer", "minimum": 0, "maximum": 50 },
+                  "surround_spacing": { "type": "integer", "minimum": 0, "maximum": 50 },
+                  "spread": { "type": "integer", "minimum": 0, "maximum": 180 },
+                  "reverse": { "type": "boolean" },
+                  "apply_defaults": { "type": "boolean", "default": false }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Updated routine state" } }
+      }
+    },
+    "/api/alert": {
+      "post": {
+        "summary": "Trigger a temporary flash + pattern celebration overlay",
+        "description": "Plays a rapid flash burst followed by a pattern, then automatically restores the previous routine and brightness.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "label": { "type": "string", "default": "Alert!" },
+                  "pattern": { "type": "string", "enum": ["chase","trails","twinkle"], "default": "chase" },
+                  "colors": { "type": "array", "description": "Array of [r,g,b] tuples or color/theme/hex strings" },
+                  "flash_ms": { "type": "integer", "minimum": 0, "maximum": 10000, "default": 1500 },
+                  "flash_interval_ms": { "type": "integer", "minimum": 40, "maximum": 1000, "default": 120 },
+                  "duration_ms": { "type": "integer", "minimum": 1000, "maximum": 60000, "default": 10000 },
+                  "delay": { "type": "integer", "minimum": 15, "maximum": 500, "default": 75 },
+                  "brightness": { "type": "integer", "minimum": 10, "maximum": 100, "default": 80 }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Alert triggered" } }
+      }
+    },
+    "/api/alert/stop": {
+      "post": {
+        "summary": "Stop active celebration overlay immediately",
+        "responses": { "200": { "description": "Alert cancelled" } }
+      }
+    },
+    "/api/sports": {
+      "post": {
+        "summary": "Update Auburn sports tracking settings",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "basketball_enabled": { "type": "boolean" },
+                  "football_enabled": { "type": "boolean" },
+                  "game_ambiance": { "type": "boolean" },
+                  "live_poll_sec": { "type": "integer", "minimum": 5, "maximum": 60 }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Settings saved" } }
+      }
+    },
+    "/api/sports/refresh": {
+      "post": {
+        "summary": "Force an immediate ESPN poll for Auburn games",
+        "responses": { "200": { "description": "Refresh scheduled" } }
+      }
+    },
+    "/api/sports/test": {
+      "post": {
+        "summary": "Preview an Auburn score celebration",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "preset": { "type": "string", "enum": ["mbb_1","mbb_2","mbb_3","cfb_1","cfb_2","cfb_3","cfb_td","win"] }
+                },
+                "required": ["preset"]
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Celebration triggered" } }
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "summary": "Read settings and device status",
+        "responses": { "200": { "description": "Full device status JSON" } }
+      },
+      "post": {
+        "summary": "Update LED hardware, hostname, and timezone settings",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "num_pixels": { "type": "integer", "minimum": 1, "maximum": 600 },
+                  "data_pin": { "type": "integer", "enum": [4,5,13,14,16,17,18,19,21,22,23,25,26,27,32,33] },
+                  "pixel_order": { "type": "string", "enum": ["GRB","RGB","BRG","RBG","GRBW","RGBW"] },
+                  "top_light": { "type": "integer", "minimum": 0, "maximum": 599 },
+                  "clockwise": { "type": "boolean" },
+                  "hostname": { "type": "string" },
+                  "tz": { "type": "string", "description": "POSIX timezone string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Settings saved and applied" } }
+      }
+    },
+    "/api/test-order": {
+      "post": {
+        "summary": "Run 6-second Red/Green/Blue/White channel order test",
+        "responses": { "200": { "description": "Test started" } }
+      }
+    },
+    "/api/wifi/scan": {
+      "get": {
+        "summary": "Scan nearby Wi-Fi networks",
+        "responses": { "200": { "description": "Array of {ssid, rssi, secure}" } }
+      }
+    },
+    "/api/wifi": {
+      "post": {
+        "summary": "Save Wi-Fi credentials and connect",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ssid": { "type": "string" },
+                  "password": { "type": "string" }
+                },
+                "required": ["ssid"]
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Credentials saved; reconnecting" } }
+      }
+    },
+    "/api/wifi/reset": {
+      "post": {
+        "summary": "Clear saved Wi-Fi credentials and start Illuminati-Setup AP",
+        "responses": { "200": { "description": "Wi-Fi reset" } }
+      }
+    },
+    "/api/ota": {
+      "post": {
+        "summary": "Upload new ESP32 firmware binary over HTTP (OTA)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "firmware": { "type": "string", "format": "binary" }
+                },
+                "required": ["firmware"]
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Firmware written; device rebooting" }, "500": { "description": "OTA error" } }
+      }
+    }
+  }
+}

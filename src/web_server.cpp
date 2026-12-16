@@ -19,6 +19,7 @@ IlluminatiWebServer::IlluminatiWebServer(LedEngine& leds, Storage& storage, Wifi
 
 void IlluminatiWebServer::begin() {
     server_.on("/", HTTP_GET, [this]() { handleRoot(); });
+    server_.on("/favicon.ico", HTTP_GET, [this]() { server_.send(204); });
     server_.on("/docs", HTTP_GET, [this]() { handleDocs(); });
     server_.on("/api", HTTP_GET, [this]() { handleDocs(); });
     server_.on("/api/openapi.json", HTTP_GET, [this]() { handleOpenApi(); });
@@ -131,18 +132,24 @@ void IlluminatiWebServer::populateRoutineJson(JsonObject obj, const RoutineState
 
 void IlluminatiWebServer::handleRoot() {
     server_.sendHeader("Cache-Control", "no-cache");
-    server_.send_P(200, "text/html; charset=utf-8", WEB_UI_HTML);
+    server_.sendHeader("Content-Encoding", "gzip");
+    server_.send_P(200, "text/html; charset=utf-8",
+                   reinterpret_cast<const char*>(WEB_UI_HTML_GZ), WEB_UI_HTML_GZ_LEN);
 }
 
 void IlluminatiWebServer::handleDocs() {
     server_.sendHeader("Cache-Control", "no-cache");
-    server_.send_P(200, "text/html; charset=utf-8", API_DOCS_HTML);
+    server_.sendHeader("Content-Encoding", "gzip");
+    server_.send_P(200, "text/html; charset=utf-8",
+                   reinterpret_cast<const char*>(API_DOCS_HTML_GZ), API_DOCS_HTML_GZ_LEN);
 }
 
 void IlluminatiWebServer::handleOpenApi() {
     sendCorsHeaders();
     server_.sendHeader("Cache-Control", "no-cache");
-    server_.send_P(200, "application/json; charset=utf-8", API_OPENAPI_JSON);
+    server_.sendHeader("Content-Encoding", "gzip");
+    server_.send_P(200, "application/json; charset=utf-8",
+                   reinterpret_cast<const char*>(API_OPENAPI_JSON_GZ), API_OPENAPI_JSON_GZ_LEN);
 }
 
 void IlluminatiWebServer::handleStatus() {

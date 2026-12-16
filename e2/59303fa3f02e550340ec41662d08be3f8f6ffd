@@ -1,0 +1,36 @@
+README.md
+  h_4d9554034adb05 28,31-32,36-37
+include/config.h
+  h_4d9554034adb05 29-36
+src/led_engine.cpp
+  h_4d9554034adb05 119,161,186-312,408-412
+src/led_engine.h
+  h_4d9554034adb05 41-58,85-104
+src/main.cpp
+  h_4d9554034adb05 6,12-13,52,57,64-68,72,79
+src/sports_tracker.cpp
+  h_4d9554034adb05 1-569
+src/sports_tracker.h
+  h_4d9554034adb05 1-94
+src/storage.cpp
+  h_4d9554034adb05 132-155
+src/storage.h
+  h_4d9554034adb05 5,25-27
+src/web_server.cpp
+  h_4d9554034adb05 14-15,32-37,44-48,168-195,483-588
+src/web_server.h
+  h_4d9554034adb05 9,13,25,44-48
+src/web_ui.h
+  h_4d9554034adb05 80-94,111,115-119,220-295,422,448,450,453,455,618-743,943-947
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e259303fa3f02e550340ec41662d08be3f8f6ffd",
+  "prompts": {},
+  "humans": {
+    "h_4d9554034adb05": {
+      "author": "Ben Wyrosdick <ben.wyrosdick@gmail.com>"
+    }
+  }
+}

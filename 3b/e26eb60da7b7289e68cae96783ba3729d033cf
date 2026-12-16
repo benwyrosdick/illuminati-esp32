@@ -1,0 +1,22 @@
+README.md
+  h_4d9554034adb05 31
+src/api_docs.h
+  h_4d9554034adb05 1-625
+src/web_server.cpp
+  h_4d9554034adb05 3,20-22,123-133
+src/web_server.h
+  h_4d9554034adb05 35-36
+src/web_ui.h
+  h_4d9554034adb05 415-426
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3be26eb60da7b7289e68cae96783ba3729d033cf",
+  "prompts": {},
+  "humans": {
+    "h_4d9554034adb05": {
+      "author": "Ben Wyrosdick <ben.wyrosdick@gmail.com>"
+    }
+  }
+}

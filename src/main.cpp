@@ -1,0 +1,75 @@
+#include <Arduino.h>
+#include "config.h"
+#include "led_engine.h"
+#include "storage.h"
+#include "wifi_manager.h"
+#include "web_server.h"
+
+static Storage storage;
+static LedEngine ledEngine;
+static WifiManager wifiManager;
+static IlluminatiWebServer webServer(ledEngine, storage, wifiManager);
+
+static bool resetBtnHeld = false;
+static uint32_t resetBtnPressedAt = 0;
+
+static void pollResetButton() {
+    bool pressed = (digitalRead(RESET_BUTTON_PIN) == LOW);
+    if (pressed) {
+        if (!resetBtnHeld) {
+            resetBtnHeld = true;
+            resetBtnPressedAt = millis();
+        } else if (millis() - resetBtnPressedAt >= RESET_HOLD_MS) {
+            Serial.println("[System] BOOT button held 5s -> clearing Wi-Fi & starting setup AP");
+            storage.clearWifiCredentials();
+            NetworkConfig net = wifiManager.config();
+            net.ssid = "";
+            net.password = "";
+            wifiManager.updateConfig(net, true);
+            resetBtnHeld = false;
+            delay(500);
+        }
+    } else {
+        resetBtnHeld = false;
+    }
+}
+
+void setup() {
+    Serial.begin(115200);
+    delay(200);
+    Serial.println();
+    Serial.println("========================================");
+    Serial.println("         Illuminati ESP32 Boot          ");
+    Serial.println("========================================");
+
+    pinMode(RESET_BUTTON_PIN, INPUT_PULLUP);
+
+    HardwareConfig hw;
+    RoutineState routine;
+    NetworkConfig net;
+
+    storage.loadHardware(hw);
+    storage.loadRoutine(routine);
+    storage.loadNetwork(net);
+
+    Serial.printf("[LED] Pin=GPIO%u, Pixels=%u, Order=%s, Top=%u, Dir=%s\n",
+                  hw.dataPin, hw.numPixels, hw.pixelOrder.c_str(),
+                  hw.topLight, hw.clockwise ? "cw" : "ccw");
+    Serial.printf("[LED] Initial routine='%s', brightness=%u%%, colors=%u\n",
+                  routine.name.c_str(), routine.brightness, routine.colorCount);
+
+    ledEngine.begin(hw, routine);
+    wifiManager.begin(net);
+    webServer.begin();
+}
+
+void loop() {
+    wifiManager.loop();
+    webServer.loop();
+    ledEngine.loop();
+    pollResetButton();
+
+    if (webServer.consumeRoutineDirty()) {
+        storage.saveRoutine(ledEngine.state());
+    }
+}

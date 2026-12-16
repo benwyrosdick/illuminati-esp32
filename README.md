@@ -1,0 +1,46 @@
+# Illuminati (ESP32)
+
+All-in-one ESP32 port of `illuminati`, `illuminati-ui`, and `illuminati-web`. Drives 1-wire addressable NeoPixel strips (WS2812B / WS2811 RGB or SK6812 RGBW) directly from an ESP32 and hosts a self-contained web control interface and REST API.
+
+## Wiring (ESP32-WROOM-32D)
+
+Connect the two control wires from your LED strip to the ESP32:
+
+| LED Strip Wire | ESP32 Pin | Notes |
+|---|---|---|
+| **Data (DIN / DI)** | **GPIO 18** *(default, changeable in Settings)* | Optional 330Ω–470Ω series resistor near the strip |
+| **Ground (GND)** | **GND** | Must share a common ground with the strip's power supply |
+| **Power (+5V / +12V)** | External PSU | Power the strip from its dedicated power supply (do not power 50+ LEDs through the ESP32 5V pin) |
+
+## First-Time Setup
+
+1. Power on the ESP32. On first boot it starts a Wi-Fi hotspot named **`Illuminati-Setup`** (open network) and runs a `rainbow` animation at 40% brightness so you can confirm wiring immediately.
+2. Connect your phone or laptop to **`Illuminati-Setup`** and open **`http://192.168.4.1`** (most phones open it automatically).
+3. Open **Settings → LED Strip Hardware** to configure pixel count, GPIO pin, and LED color order (`GRB`, `RGB`, `GRBW`, `RGBW`, etc.). Use **Test Color Order (R-G-B-W)** to verify channel mapping on the first 4 LEDs.
+4. Open **Settings → Wi-Fi Connection**, scan for your home network, enter your password, and click **Connect & Save Wi-Fi**.
+5. Once connected to your home network, access the controller at **`http://illuminati.local`** (or its DHCP IP address).
+
+> **Tip:** Hold the ESP32's physical **BOOT** button (`GPIO 0`) for 5 seconds at any time to clear saved Wi-Fi credentials and return to the `Illuminati-Setup` hotspot.
+
+## Features
+
+- **All 10 original routines**: `off`, `solid`, `chase`, `cycle`, `fade`, `flicker`, `rainbow`, `trails`, `twinkle`, `clock` (NTP-synced local time)
+- **Built-in palette & themes**: `mardi_gras`, `rainbow`, `xmas`, `easter`, `rgb`, `auburn`, plus custom color picker
+- **Live runtime configuration**: Pixel count, GPIO pin, RGB/RGBW color order, clock top light & direction, mDNS hostname, and timezone all saved to NVS flash
+- **Backward-compatible REST API**:
+  - `GET /api/status` — Full status, routines, colors, themes, hardware & network info
+  - `GET /off` — Turn lights off
+  - `GET /routine/<name>?color=ff0000&color=00ff00&brightness=50&delay=100...` — Legacy `illuminati` query API
+  - `POST /api/routine` — JSON routine update
+  - `POST /api/settings` — Update hardware/hostname/timezone
+  - `POST /api/test-order` — Run 6-second R-G-B-W channel order test
+
+## Building & Flashing
+
+Requires [PlatformIO](https://platformio.org/):
+
+```bash
+pio run               # Compile firmware
+pio run -t upload     # Flash connected ESP32 over USB
+pio device monitor    # View serial logs (115200 baud)
+```

@@ -1,0 +1,481 @@
+#include "led_engine.h"
+#include <sys/time.h>
+#include <time.h>
+#include <math.h>
+
+static float randomFloat(float lo, float hi) {
+    return lo + (static_cast<float>(esp_random()) / static_cast<float>(UINT32_MAX)) * (hi - lo);
+}
+
+static uint32_t randomRange(uint32_t maxExclusive) {
+    if (maxExclusive == 0) return 0;
+    return esp_random() % maxExclusive;
+}
+
+LedEngine::LedEngine()
+    : strip_(DEFAULT_NUM_PIXELS, DEFAULT_LED_PIN, NEO_GRB + NEO_KHZ800) {
+    enumerated_[0] = {0, 0, 0};
+    enumeratedCount_ = 1;
+}
+
+bool LedEngine::isValidRoutine(const String& name) {
+    for (size_t i = 0; i < ROUTINE_NAMES_COUNT; ++i) {
+        if (name.equalsIgnoreCase(ROUTINE_NAMES[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+String LedEngine::normalizePixelOrder(const String& order) {
+    String u = order;
+    u.trim();
+    u.toUpperCase();
+    if (u == "GRB" || u == "RGB" || u == "BRG" || u == "RBG" || u == "GRBW" || u == "RGBW") {
+        return u;
+    }
+    return DEFAULT_PIXEL_ORDER;
+}
+
+neoPixelType LedEngine::parsePixelOrder(const String& order, bool& isRgbwOut) {
+    String u = normalizePixelOrder(order);
+    isRgbwOut = false;
+    if (u == "RGB")  return NEO_RGB + NEO_KHZ800;
+    if (u == "BRG")  return NEO_BRG + NEO_KHZ800;
+    if (u == "RBG")  return NEO_RBG + NEO_KHZ800;
+    if (u == "GRBW") { isRgbwOut = true; return NEO_GRBW + NEO_KHZ800; }
+    if (u == "RGBW") { isRgbwOut = true; return NEO_RGBW + NEO_KHZ800; }
+    return NEO_GRB + NEO_KHZ800;
+}
+
+void LedEngine::applyRoutineDefaults(const String& rawName, RoutineState& target) {
+    String name = rawName;
+    name.toLowerCase();
+    if (!isValidRoutine(name)) name = "off";
+
+    target.name = name;
+    // Base defaults from original Routine class
+    target.delayMs = 100;
+    target.length = 1;
+    target.spread = 0;
+    target.spacing = 0;
+    target.surroundSpacing = 0;
+    target.reverse = false;
+
+    if (name == "chase") {
+        target.delayMs = 200;
+        target.length = 1;
+        target.surroundSpacing = 4;
+    } else if (name == "cycle") {
+        target.delayMs = 333;
+    } else if (name == "fade") {
+        target.delayMs = 100;
+        target.length = 50;
+    } else if (name == "flicker") {
+        target.delayMs = 100;
+        target.spread = 15;
+    } else if (name == "rainbow") {
+        target.delayMs = 60;
+    } else if (name == "trails") {
+        target.delayMs = 75;
+        target.length = 20;
+    } else if (name == "twinkle") {
+        target.delayMs = 100;
+    } else if (name == "clock") {
+        target.delayMs = 100;
+    }
+}
+
+void LedEngine::begin(const HardwareConfig& hw, const RoutineState& initialState) {
+    applyHardware(hw);
+    setRoutine(initialState, false);
+}
+
+void LedEngine::applyHardware(const HardwareConfig& hw) {
+    // Clear existing pixels before changing pin/length/type
+    strip_.clear();
+    strip_.show();
+
+    hw_ = hw;
+    hw_.numPixels = constrain(hw_.numPixels, 1, MAX_PIXELS);
+    hw_.pixelOrder = normalizePixelOrder(hw_.pixelOrder);
+    if (hw_.topLight >= hw_.numPixels) {
+        hw_.topLight = hw_.topLight % hw_.numPixels;
+    }
+
+    neoPixelType type = parsePixelOrder(hw_.pixelOrder, isRgbw_);
+    strip_.setPin(hw_.dataPin);
+    strip_.updateType(type);
+    strip_.updateLength(hw_.numPixels);
+    strip_.begin();
+    strip_.setBrightness(map(constrain(state_.brightness, 1, 100), 0, 100, 0, 255));
+    strip_.clear();
+    strip_.show();
+    forceImmediateTick_ = true;
+}
+
+void LedEngine::setRoutine(const RoutineState& newState, bool preserveSequence) {
+    testActive_ = false;
+
+    String prevName = state_.name;
+    state_ = newState;
+    state_.name.toLowerCase();
+    if (!isValidRoutine(state_.name)) {
+        state_.name = "off";
+    }
+    state_.brightness = constrain(state_.brightness, 1, 100);
+    state_.delayMs = constrain(state_.delayMs, 5, 2000);
+    state_.length = constrain(state_.length, 1, 100);
+    state_.spacing = constrain(state_.spacing, 0, 50);
+    state_.surroundSpacing = constrain(state_.surroundSpacing, 0, 50);
+    state_.spread = constrain(state_.spread, 0, 180);
+    if (state_.colorCount > MAX_COLORS) {
+        state_.colorCount = MAX_COLORS;
+    }
+
+    strip_.setBrightness(map(state_.brightness, 0, 100, 0, 255));
+    rebuildEnumeratedColors();
+    updateSequenceMax();
+
+    if (!preserveSequence) {
+        sequence_ = 0;
+    } else if (sequenceMax_ > 0) {
+        sequence_ = ((sequence_ % sequenceMax_) + sequenceMax_) % sequenceMax_;
+    } else {
+        sequence_ = 0;
+    }
+
+    // If switching into twinkle/flicker from another mode, seed strip with base colors or clear so it starts cleanly
+    if (prevName != state_.name && (state_.name == "twinkle" || state_.name == "flicker")) {
+        for (uint16_t i = 0; i < hw_.numPixels; ++i) {
+            setPixel(i, enumerated_[i % enumeratedCount_]);
+        }
+        strip_.show();
+    }
+
+    forceImmediateTick_ = true;
+}
+
+void LedEngine::startColorOrderTest(uint32_t durationMs) {
+    testActive_ = true;
+    testEndMs_ = millis() + durationMs;
+
+    strip_.setBrightness(map(max<uint8_t>(state_.brightness, 25), 0, 100, 0, 255));
+    strip_.clear();
+    // Light first 12 pixels in groups of 4: [0]=Red, [1]=Green, [2]=Blue, [3]=White
+    uint16_t count = min<uint16_t>(hw_.numPixels, 12);
+    for (uint16_t i = 0; i < count; ++i) {
+        switch (i % 4) {
+            case 0: strip_.setPixelColor(i, packRawRgbw(255, 0, 0, 0)); break;
+            case 1: strip_.setPixelColor(i, packRawRgbw(0, 255, 0, 0)); break;
+            case 2: strip_.setPixelColor(i, packRawRgbw(0, 0, 255, 0)); break;
+            case 3:
+                if (isRgbw_) {
+                    strip_.setPixelColor(i, packRawRgbw(0, 0, 0, 255));
+                } else {
+                    strip_.setPixelColor(i, packRawRgbw(255, 255, 255, 0));
+                }
+                break;
+        }
+    }
+    strip_.show();
+}
+
+void LedEngine::rebuildEnumeratedColors() {
+    enumeratedCount_ = 0;
+    const RGB black = {0, 0, 0};
+
+    for (uint8_t c = 0; c < state_.colorCount; ++c) {
+        for (uint16_t l = 0; l < state_.length && enumeratedCount_ < MAX_ENUMERATED_COLORS; ++l) {
+            enumerated_[enumeratedCount_++] = state_.colors[c];
+        }
+        for (uint16_t s = 0; s < state_.spacing && enumeratedCount_ < MAX_ENUMERATED_COLORS; ++s) {
+            enumerated_[enumeratedCount_++] = black;
+        }
+    }
+    for (uint16_t s = 0; s < state_.surroundSpacing && enumeratedCount_ < MAX_ENUMERATED_COLORS; ++s) {
+        enumerated_[enumeratedCount_++] = black;
+    }
+
+    if (enumeratedCount_ == 0) {
+        enumerated_[0] = black;
+        enumeratedCount_ = 1;
+    }
+}
+
+void LedEngine::updateSequenceMax() {
+    if (state_.name == "chase") {
+        sequenceMax_ = static_cast<int32_t>(enumeratedCount_);
+    } else if (state_.name == "cycle" || state_.name == "clock") {
+        sequenceMax_ = 360;
+    } else if (state_.name == "rainbow") {
+        sequenceMax_ = 150;
+    } else if (state_.name == "fade" || state_.name == "trails") {
+        sequenceMax_ = static_cast<int32_t>(state_.colorCount) * static_cast<int32_t>(state_.length);
+    } else {
+        sequenceMax_ = 50;
+    }
+}
+
+void LedEngine::incrementSequence() {
+    if (sequenceMax_ <= 0) return;
+    if (state_.reverse) {
+        sequence_--;
+    } else {
+        sequence_++;
+    }
+    sequence_ = ((sequence_ % sequenceMax_) + sequenceMax_) % sequenceMax_;
+}
+
+uint32_t LedEngine::packColor(RGB c) const {
+    if (isRgbw_) {
+        uint8_t w = min(c.r, min(c.g, c.b));
+        return strip_.Color(c.r - w, c.g - w, c.b - w, w);
+    }
+    return strip_.Color(c.r, c.g, c.b);
+}
+
+uint32_t LedEngine::packRawRgbw(uint8_t r, uint8_t g, uint8_t b, uint8_t w) const {
+    if (isRgbw_) {
+        return strip_.Color(r, g, b, w);
+    }
+    return strip_.Color(r, g, b);
+}
+
+void LedEngine::setPixel(uint16_t idx, RGB c) {
+    if (idx < hw_.numPixels) {
+        strip_.setPixelColor(idx, packColor(c));
+    }
+}
+
+void LedEngine::fillAll(RGB c) {
+    uint32_t packed = packColor(c);
+    for (uint16_t i = 0; i < hw_.numPixels; ++i) {
+        strip_.setPixelColor(i, packed);
+    }
+}
+
+uint16_t LedEngine::mapClockIndex(int32_t offsetFromTop) const {
+    int32_t n = static_cast<int32_t>(hw_.numPixels);
+    int32_t signedOffset = hw_.clockwise ? offsetFromTop : -offsetFromTop;
+    int32_t raw = static_cast<int32_t>(hw_.topLight) + signedOffset;
+    raw = ((raw % n) + n) % n;
+    return static_cast<uint16_t>(raw);
+}
+
+void LedEngine::loop() {
+    uint32_t now = millis();
+
+    if (testActive_) {
+        if (static_cast<int32_t>(now - testEndMs_) >= 0) {
+            testActive_ = false;
+            strip_.setBrightness(map(state_.brightness, 0, 100, 0, 255));
+            forceImmediateTick_ = true;
+        } else {
+            return;
+        }
+    }
+
+    if (!forceImmediateTick_ && (now - lastTickMs_) < state_.delayMs) {
+        return;
+    }
+    forceImmediateTick_ = false;
+    lastTickMs_ = now;
+
+    if (state_.name == "off") {
+        tickOff();
+    } else if (state_.name == "solid") {
+        tickSolid();
+    } else if (state_.name == "chase") {
+        tickChase();
+    } else if (state_.name == "cycle") {
+        tickCycle();
+    } else if (state_.name == "fade") {
+        tickFade();
+    } else if (state_.name == "flicker") {
+        tickFlicker();
+    } else if (state_.name == "rainbow") {
+        tickRainbow();
+    } else if (state_.name == "trails") {
+        tickTrails();
+    } else if (state_.name == "twinkle") {
+        tickTwinkle();
+    } else if (state_.name == "clock") {
+        tickClock();
+    }
+}
+
+void LedEngine::tickOff() {
+    strip_.clear();
+    strip_.show();
+}
+
+void LedEngine::tickSolid() {
+    for (uint16_t i = 0; i < hw_.numPixels; ++i) {
+        setPixel(i, enumerated_[i % enumeratedCount_]);
+    }
+    strip_.show();
+}
+
+void LedEngine::tickChase() {
+    for (uint16_t i = 0; i < hw_.numPixels; ++i) {
+        size_t idx = (static_cast<size_t>(i) + static_cast<size_t>(sequence_)) % enumeratedCount_;
+        setPixel(i, enumerated_[idx]);
+    }
+    incrementSequence();
+    strip_.show();
+}
+
+void LedEngine::tickCycle() {
+    float shift = 1.0f / static_cast<float>(sequenceMax_);
+    float hue = fmodf(static_cast<float>(sequence_) * shift, 1.0f);
+    fillAll(hlsToRgb(hue, 0.5f, 1.0f));
+    incrementSequence();
+    strip_.show();
+}
+
+void LedEngine::tickFade() {
+    if (state_.colorCount == 0) {
+        strip_.clear();
+        strip_.show();
+        return;
+    }
+    if (state_.colorCount == 1) {
+        fillAll(state_.colors[0]);
+        strip_.show();
+        return;
+    }
+
+    incrementSequence();
+
+    int32_t len = max<int32_t>(state_.length, 2);
+    int32_t fadeLen = max<int32_t>(static_cast<int32_t>(len * 0.5f), 1);
+    int32_t solidLen = len - fadeLen;
+
+    size_t colorIdx = (sequence_ / len) % state_.colorCount;
+    RGB colorA = state_.colors[colorIdx];
+    RGB colorB = state_.colors[(colorIdx + 1) % state_.colorCount];
+
+    int32_t pos = sequence_ % len;
+    if (pos <= solidLen) {
+        fillAll(colorA);
+    } else {
+        float t = static_cast<float>(pos - solidLen) / static_cast<float>(fadeLen);
+        RGB blended = {
+            static_cast<uint8_t>(roundf(colorA.r + (colorB.r - colorA.r) * t)),
+            static_cast<uint8_t>(roundf(colorA.g + (colorB.g - colorA.g) * t)),
+            static_cast<uint8_t>(roundf(colorA.b + (colorB.b - colorA.b) * t))
+        };
+        fillAll(blended);
+    }
+    strip_.show();
+}
+
+void LedEngine::tickFlicker() {
+    uint16_t updates = max<uint16_t>(1, hw_.numPixels / 10);
+    float spreadFrac = static_cast<float>(state_.spread) / 360.0f;
+
+    for (uint16_t k = 0; k < updates; ++k) {
+        RGB base = enumerated_[randomRange(enumeratedCount_)];
+        float h, s, v;
+        rgbToHsv(base, h, s, v);
+        float newH = fmodf(randomFloat(h - spreadFrac, h + spreadFrac), 1.0f);
+        if (newH < 0.0f) newH += 1.0f;
+        float newV = v * randomFloat(0.2f, 1.0f);
+        uint16_t pos = static_cast<uint16_t>(randomRange(hw_.numPixels));
+        setPixel(pos, hsvToRgb(newH, s, newV));
+    }
+    strip_.show();
+}
+
+void LedEngine::tickRainbow() {
+    float shift = 1.0f / static_cast<float>(sequenceMax_);
+    float step = 1.0f / static_cast<float>(hw_.numPixels);
+
+    for (uint16_t x = 0; x < hw_.numPixels; ++x) {
+        float hue = fmodf(static_cast<float>(sequence_) * shift + step * static_cast<float>(x), 1.0f);
+        setPixel(x, hlsToRgb(hue, 0.5f, 1.0f));
+    }
+    incrementSequence();
+    strip_.show();
+}
+
+void LedEngine::tickTrails() {
+    if (state_.colorCount == 0) {
+        strip_.clear();
+        strip_.show();
+        return;
+    }
+
+    int32_t len = max<int32_t>(state_.length, 2);
+    for (uint16_t i = 0; i < hw_.numPixels; ++i) {
+        int32_t stepPos = static_cast<int32_t>(i) + sequence_;
+        size_t colorIdx = (stepPos / len) % state_.colorCount;
+        float frac = 1.0f - static_cast<float>(stepPos % len) / static_cast<float>(len - 1);
+        float h, s, v;
+        rgbToHsv(state_.colors[colorIdx], h, s, v);
+        setPixel(i, hsvToRgb(h, s, v * frac));
+    }
+    incrementSequence();
+    strip_.show();
+}
+
+void LedEngine::tickTwinkle() {
+    uint16_t updates = max<uint16_t>(1, hw_.numPixels / 10);
+    for (uint16_t k = 0; k < updates; ++k) {
+        uint16_t pos = static_cast<uint16_t>(randomRange(hw_.numPixels));
+        RGB base = enumerated_[pos % enumeratedCount_];
+        float h, s, v;
+        rgbToHsv(base, h, s, v);
+        setPixel(pos, hsvToRgb(h, s, v * randomFloat(0.2f, 1.0f)));
+    }
+    strip_.show();
+}
+
+void LedEngine::tickClock() {
+    struct timeval tv;
+    gettimeofday(&tv, nullptr);
+    struct tm tmNow;
+    localtime_r(&tv.tv_sec, &tmNow);
+
+    float hourVal, minVal, secVal;
+    if (tmNow.tm_year >= 100) {
+        hourVal = static_cast<float>(tmNow.tm_hour % 12) + (tmNow.tm_min / 60.0f);
+        minVal  = static_cast<float>(tmNow.tm_min) / 5.0f;
+        secVal  = (static_cast<float>(tmNow.tm_sec) + (static_cast<float>(tv.tv_usec) / 1000000.0f)) / 5.0f;
+    } else {
+        // Fallback before NTP sync: run smoothly from uptime
+        double secs = static_cast<double>(millis()) / 1000.0;
+        hourVal = fmod(secs / 3600.0, 12.0);
+        minVal  = fmod(secs / 60.0, 60.0) / 5.0;
+        secVal  = fmod(secs, 60.0) / 5.0;
+    }
+
+    float lightsPerHour = static_cast<float>(hw_.numPixels) / 12.0f;
+
+    strip_.clear();
+
+    const RGB black = {0, 0, 0};
+    RGB hourColor   = (enumerated_[0] != black) ? enumerated_[0] : RGB{255, 0, 0};
+    RGB minuteColor = (enumeratedCount_ > 1 && enumerated_[1] != black) ? enumerated_[1] : RGB{0, 255, 0};
+    RGB secondColor = (enumeratedCount_ > 2 && enumerated_[2] != black) ? enumerated_[2] : RGB{0, 0, 255};
+
+    // Smooth anti-aliased second hand
+    float secLight = lightsPerHour * secVal;
+    int32_t leading = static_cast<int32_t>(floorf(secLight));
+    int32_t trailing = leading + 1;
+    float trailingIntensity = secLight - static_cast<float>(leading);
+    float leadingIntensity = 1.0f - trailingIntensity;
+
+    float sh, ss, sv;
+    rgbToHsv(secondColor, sh, ss, sv);
+    setPixel(mapClockIndex(leading),  hsvToRgb(sh, ss, sv * leadingIntensity));
+    setPixel(mapClockIndex(trailing), hsvToRgb(sh, ss, sv * trailingIntensity));
+
+    // Minute and hour hands
+    setPixel(mapClockIndex(static_cast<int32_t>(roundf(lightsPerHour * minVal))), minuteColor);
+    setPixel(mapClockIndex(static_cast<int32_t>(roundf(lightsPerHour * hourVal))), hourColor);
+
+    incrementSequence();
+    strip_.show();
+}

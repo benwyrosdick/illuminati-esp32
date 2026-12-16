@@ -1,0 +1,44 @@
+.gitignore
+  h_4d9554034adb05 1-4
+README.md
+  h_4d9554034adb05 1-46
+include/config.h
+  h_4d9554034adb05 1-28
+platformio.ini
+  h_4d9554034adb05 1-11
+src/colors.cpp
+  h_4d9554034adb05 1-193
+src/colors.h
+  h_4d9554034adb05 1-46
+src/led_engine.cpp
+  h_4d9554034adb05 1-481
+src/led_engine.h
+  h_4d9554034adb05 1-86
+src/main.cpp
+  h_4d9554034adb05 1-75
+src/storage.cpp
+  h_4d9554034adb05 1-131
+src/storage.h
+  h_4d9554034adb05 1-24
+src/web_server.cpp
+  h_4d9554034adb05 1-453
+src/web_server.h
+  h_4d9554034adb05 1-45
+src/web_ui.h
+  h_4d9554034adb05 1-720
+src/wifi_manager.cpp
+  h_4d9554034adb05 1-173
+src/wifi_manager.h
+  h_4d9554034adb05 1-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2711a1f5b710c03adefa6f86cdf3ec9ac4af8039",
+  "prompts": {},
+  "humans": {
+    "h_4d9554034adb05": {
+      "author": "Ben Wyrosdick <ben.wyrosdick@gmail.com>"
+    }
+  }
+}

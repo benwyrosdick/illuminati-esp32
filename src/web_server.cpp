@@ -77,8 +77,11 @@ void IlluminatiWebServer::begin() {
 void IlluminatiWebServer::loop() {
     server_.handleClient();
     if (pendingReboot_ && static_cast<int32_t>(millis() - rebootAtMs_) >= 0) {
-        Serial.println("[OTA] Restarting into new firmware...");
-        delay(50);
+        Serial.println("[OTA] Shutting down Wi-Fi cleanly and restarting into new firmware...");
+        server_.stop();
+        WiFi.disconnect(false, false);
+        WiFi.mode(WIFI_OFF);
+        delay(200);
         ESP.restart();
     }
 }

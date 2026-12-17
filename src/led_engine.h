@@ -56,6 +56,16 @@ public:
     bool isCelebrationActive() const { return alertActive_; }
     String activeCelebrationLabel() const { return alertActive_ ? alertLabel_ : ""; }
 
+    // 4-Stage Pre-Game Hype Ramp (progress 0.0 at T-window -> 1.0 at T-0:00)
+    void setPregameState(bool active, float progress01, const String& label, uint32_t remainingSec);
+    void startPregamePreview(uint32_t durationMs = 20000);
+    void cancelPregamePreview();
+    bool isPregameActive() const { return pregameActive_ || pregamePreviewActive_; }
+    bool isPregamePreview() const { return pregamePreviewActive_; }
+    uint8_t pregameStage() const;
+    String pregameLabel() const;
+    uint32_t pregameRemainingSec() const { return pregameRemainingSec_; }
+
     const HardwareConfig& hardware() const { return hw_; }
     const RoutineState& state() const { return state_; }
     bool isRgbw() const { return isRgbw_; }
@@ -100,7 +110,20 @@ private:
     int32_t alertSequence_ = 0;
     uint8_t alertBrightness_ = 80;
 
+    // Pre-game 4-stage hype countdown state (never mutates user's saved state_)
+    bool pregameActive_ = false;
+    bool pregamePreviewActive_ = false;
+    float pregameProgress_ = 0.0f;
+    String pregameLabel_;
+    uint32_t pregameRemainingSec_ = 0;
+    uint32_t pregamePreviewStartMs_ = 0;
+    uint32_t pregamePreviewDurationMs_ = 20000;
+    uint32_t pregameLastTickMs_ = 0;
+    uint32_t pregameLastStepMs_ = 0;
+    int32_t pregameStep_ = 0;
+
     void tickCelebration(uint32_t now);
+    void tickPregame(uint32_t now);
 
     void rebuildEnumeratedColors();
     void updateSequenceMax();

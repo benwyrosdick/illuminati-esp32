@@ -109,6 +109,8 @@
                 "properties": {
                   "basketball_enabled": { "type": "boolean" },
                   "football_enabled": { "type": "boolean" },
+                  "pregame_enabled": { "type": "boolean" },
+                  "pregame_minutes": { "type": "integer", "minimum": 5, "maximum": 60 },
                   "game_ambiance": { "type": "boolean" },
                   "live_poll_sec": { "type": "integer", "minimum": 5, "maximum": 60 }
                 }
@@ -135,7 +137,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "preset": { "type": "string", "enum": ["mbb_1","mbb_2","mbb_3","cfb_1","cfb_2","cfb_3","cfb_td","win"] }
+                  "preset": { "type": "string", "enum": ["mbb_1","mbb_2","mbb_3","cfb_1","cfb_2","cfb_3","cfb_td","win","pregame"] }
                 },
                 "required": ["preset"]
               }

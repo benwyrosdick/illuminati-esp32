@@ -195,12 +195,16 @@ const SECTIONS = [
         params: [
           ['basketball_enabled', 'bool', 'Track Auburn Men\'s Basketball (ESPN Team 2)'],
           ['football_enabled', 'bool', 'Track Auburn Football (ESPN Team 2)'],
+          ['pregame_enabled', 'bool', 'Enable 4-stage Auburn pre-game countdown ramp'],
+          ['pregame_minutes', 'int', '5–60 minutes before tipoff/kickoff (default 30)'],
           ['game_ambiance', 'bool', 'Slow Auburn orange & blue fade while a game is live'],
           ['live_poll_sec', 'int', '5–60 seconds between ESPN polls during live games']
         ],
         body: {
           basketball_enabled: true,
           football_enabled: true,
+          pregame_enabled: true,
+          pregame_minutes: 30,
           game_ambiance: false,
           live_poll_sec: 10
         }
@@ -218,7 +222,7 @@ const SECTIONS = [
         summary: 'Preview an Auburn celebration',
         desc: 'Triggers one of the built-in Auburn Basketball / Football score or victory celebrations.',
         params: [
-          ['preset', 'string', 'mbb_1 | mbb_2 | mbb_3 | cfb_1 | cfb_2 | cfb_3 | cfb_td | win']
+          ['preset', 'string', 'mbb_1 | mbb_2 | mbb_3 | cfb_1 | cfb_2 | cfb_3 | cfb_td | win | pregame']
         ],
         body: { preset: 'mbb_3' }
       }

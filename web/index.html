@@ -254,14 +254,27 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
       </div>
       <div class="toggle-row">
         <div>
+          <label for="spPre" style="font-weight:600">Pre-Game Hype Countdown</label>
+          <div class="hint">4-stage Auburn ramp: breathing → fill bar → fast chase → trails → tipoff flash</div>
+        </div>
+        <input type="checkbox" id="spPre" checked>
+      </div>
+      <div class="toggle-row">
+        <div>
           <label for="spAmb" style="font-weight:600">Game-Day Ambiance</label>
           <div class="hint">Slow Auburn orange &amp; blue fade while a game is live</div>
         </div>
         <input type="checkbox" id="spAmb">
       </div>
-      <div class="field" style="margin-top:12px">
-        <label for="spPoll">Live Game Poll Interval (seconds)</label>
-        <input type="number" id="spPoll" min="5" max="60" value="10">
+      <div class="form-grid" style="margin-top:12px">
+        <div class="field">
+          <label for="spPreMin">Pre-Game Window (minutes)</label>
+          <input type="number" id="spPreMin" min="5" max="60" value="30">
+        </div>
+        <div class="field">
+          <label for="spPoll">Live Game Poll Interval (seconds)</label>
+          <input type="number" id="spPoll" min="5" max="60" value="10">
+        </div>
       </div>
       <div class="actions">
         <button class="btn aub-btn" onclick="saveSports()">Save Sports Settings</button>
@@ -279,13 +292,14 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
         <button class="btn aub-btn" onclick="testSports('mbb_2')">2-Pointer (+2)</button>
         <button class="btn aub-btn" onclick="testSports('mbb_3')">3-Pointer (+3)</button>
       </div>
-      <div class="hint" style="margin-bottom:8px">Football &amp; Victory</div>
+      <div class="hint" style="margin-bottom:8px">Football &amp; Special</div>
       <div class="test-grid">
         <button class="btn aub-navy" onclick="testSports('cfb_1')">Extra Point (+1)</button>
         <button class="btn aub-navy" onclick="testSports('cfb_2')">2-Pt / Safety (+2)</button>
         <button class="btn aub-btn" onclick="testSports('cfb_3')">Field Goal (+3)</button>
         <button class="btn aub-btn" onclick="testSports('cfb_td')">Touchdown (+6)</button>
         <button class="btn primary" onclick="testSports('win')">War Eagle Win!</button>
+        <button class="btn aub-btn" onclick="testSports('pregame')">Preview Pre-Game (20s)</button>
         <button class="btn danger" onclick="stopAlert()">Stop Celebration</button>
       </div>
     </div>
@@ -644,10 +658,18 @@ function renderAll(){
     document.getElementById('fwInfo').textContent = `${state.firmware.partition} · ${state.firmware.build}`;
   }
 
-  // Alert banner
+  // Alert / Pre-game banner
   const ab = document.getElementById('alertBanner');
   if(state.alert && state.alert.active){
     document.getElementById('alertText').textContent = state.alert.label || 'Celebration active!';
+    ab.classList.add('show');
+  }else if(state.pregame && state.pregame.active){
+    const mins = Math.floor((state.pregame.remaining_sec || 0) / 60);
+    const secs = String((state.pregame.remaining_sec || 0) % 60).padStart(2, '0');
+    const stageNames = ['', 'Breathing', 'Fill Bar', 'Fast Chase', 'Final Minute'];
+    const stName = stageNames[state.pregame.stage] || '';
+    document.getElementById('alertText').textContent =
+      `Pre-Game Stage ${state.pregame.stage} (${stName}) · ${state.pregame.label} in ${mins}:${secs}`;
     ab.classList.add('show');
   }else{
     ab.classList.remove('show');
@@ -661,6 +683,8 @@ function renderAll(){
       document.getElementById('spPoll').dataset.init = '1';
       document.getElementById('spMbb').checked = !!state.sports.basketball_enabled;
       document.getElementById('spCfb').checked = !!state.sports.football_enabled;
+      document.getElementById('spPre').checked = state.sports.pregame_enabled !== false;
+      document.getElementById('spPreMin').value = state.sports.pregame_minutes || 30;
       document.getElementById('spAmb').checked = !!state.sports.game_ambiance;
       document.getElementById('spPoll').value = state.sports.live_poll_sec || 10;
     }
@@ -722,6 +746,8 @@ async function saveSports(){
   const payload = {
     basketball_enabled: document.getElementById('spMbb').checked,
     football_enabled: document.getElementById('spCfb').checked,
+    pregame_enabled: document.getElementById('spPre').checked,
+    pregame_minutes: +document.getElementById('spPreMin').value,
     game_ambiance: document.getElementById('spAmb').checked,
     live_poll_sec: +document.getElementById('spPoll').value
   };
@@ -1014,10 +1040,11 @@ function uploadFirmware(){
 loadStatus();
 setInterval(()=>{
   if(!state) return;
-  if(currentTab === 'sports' || (state.alert && state.alert.active) || state.routine.name === 'clock'){
+  const activeOverlay = (state.alert && state.alert.active) || (state.pregame && state.pregame.active);
+  if(currentTab === 'sports' || activeOverlay || state.routine.name === 'clock'){
     loadStatus();
   }
-}, 5000);
+}, 3000);
 </script>
 </body>
 </html>

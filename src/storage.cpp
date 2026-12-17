@@ -138,6 +138,8 @@ void Storage::loadSports(SportsConfig& cfg) {
     cfg.basketballEnabled = prefs.getBool("sp_mbb", true);
     cfg.footballEnabled   = prefs.getBool("sp_cfb", true);
     cfg.gameAmbiance      = prefs.getBool("sp_amb", false);
+    cfg.pregameEnabled    = prefs.getBool("sp_pre", true);
+    cfg.pregameMinutes    = prefs.getUShort("sp_pre_m", 30);
     cfg.livePollSec       = prefs.getUShort("sp_poll", DEFAULT_SPORTS_POLL_SEC);
     prefs.end();
 }
@@ -150,6 +152,8 @@ void Storage::saveSports(const SportsConfig& cfg) {
     prefs.putBool("sp_mbb", cfg.basketballEnabled);
     prefs.putBool("sp_cfb", cfg.footballEnabled);
     prefs.putBool("sp_amb", cfg.gameAmbiance);
+    prefs.putBool("sp_pre", cfg.pregameEnabled);
+    prefs.putUShort("sp_pre_m", cfg.pregameMinutes);
     prefs.putUShort("sp_poll", cfg.livePollSec);
     prefs.end();
 }

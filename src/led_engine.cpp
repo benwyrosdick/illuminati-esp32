@@ -117,6 +117,7 @@ void LedEngine::applyHardware(const HardwareConfig& hw) {
 void LedEngine::setRoutine(const RoutineState& newState, bool preserveSequence) {
     testActive_ = false;
     alertActive_ = false;
+    pregamePreviewActive_ = false;
 
     String prevName = state_.name;
     state_ = newState;
@@ -159,6 +160,7 @@ void LedEngine::setRoutine(const RoutineState& newState, bool preserveSequence) 
 
 void LedEngine::startColorOrderTest(uint32_t durationMs) {
     alertActive_ = false;
+    pregamePreviewActive_ = false;
     testActive_ = true;
     testEndMs_ = millis() + durationMs;
 
@@ -245,10 +247,191 @@ void LedEngine::triggerCelebration(const String& label,
 }
 
 void LedEngine::cancelCelebration() {
-    if (!alertActive_) return;
+    bool changed = alertActive_ || pregamePreviewActive_;
     alertActive_ = false;
+    pregamePreviewActive_ = false;
+    if (!changed) return;
     strip_.setBrightness(map(state_.brightness, 0, 100, 0, 255));
     forceImmediateTick_ = true;
+}
+
+void LedEngine::setPregameState(bool active, float progress01, const String& label, uint32_t remainingSec) {
+    bool wasActive = pregameActive_;
+    pregameActive_ = active;
+    if (active) {
+        pregameProgress_ = constrain(progress01, 0.0f, 1.0f);
+        pregameLabel_ = label;
+        pregameRemainingSec_ = remainingSec;
+    } else if (wasActive && !pregamePreviewActive_ && !alertActive_) {
+        strip_.setBrightness(map(state_.brightness, 0, 100, 0, 255));
+        forceImmediateTick_ = true;
+    }
+}
+
+void LedEngine::startPregamePreview(uint32_t durationMs) {
+    testActive_ = false;
+    alertActive_ = false;
+    pregamePreviewActive_ = true;
+    pregamePreviewStartMs_ = millis();
+    pregamePreviewDurationMs_ = max<uint32_t>(8000, durationMs);
+    pregameProgress_ = 0.0f;
+    pregameRemainingSec_ = 1800;
+    pregameLabel_ = "Pre-Game Preview";
+    pregameLastTickMs_ = 0;
+    pregameLastStepMs_ = 0;
+    pregameStep_ = 0;
+    Serial.printf("[PreGame] Starting %lums fast-forward 4-stage preview\n",
+                  static_cast<unsigned long>(pregamePreviewDurationMs_));
+}
+
+void LedEngine::cancelPregamePreview() {
+    if (!pregamePreviewActive_) return;
+    pregamePreviewActive_ = false;
+    if (!pregameActive_ && !alertActive_) {
+        strip_.setBrightness(map(state_.brightness, 0, 100, 0, 255));
+        forceImmediateTick_ = true;
+    }
+}
+
+uint8_t LedEngine::pregameStage() const {
+    if (!isPregameActive()) return 0;
+    if (pregameProgress_ < 0.50f) return 1;
+    if (pregameProgress_ < 0.8333f) return 2;
+    if (pregameProgress_ < 0.9667f) return 3;
+    return 4;
+}
+
+String LedEngine::pregameLabel() const {
+    if (!isPregameActive()) return "";
+    return pregameLabel_;
+}
+
+static RGB lerpRgb(RGB a, RGB b, float t) {
+    t = constrain(t, 0.0f, 1.0f);
+    return {
+        static_cast<uint8_t>(roundf(a.r + (b.r - a.r) * t)),
+        static_cast<uint8_t>(roundf(a.g + (b.g - a.g) * t)),
+        static_cast<uint8_t>(roundf(a.b + (b.b - a.b) * t))
+    };
+}
+
+void LedEngine::tickPregame(uint32_t now) {
+    const RGB AUB_ORANGE = {229, 96, 0};
+    const RGB AUB_NAVY   = {11, 35, 128};
+    const RGB AUB_DIM_NV = {4, 12, 48};
+    const RGB AUB_WHITE  = {255, 255, 255};
+
+    if (pregamePreviewActive_) {
+        float u = static_cast<float>(now - pregamePreviewStartMs_) / static_cast<float>(pregamePreviewDurationMs_);
+        if (u >= 1.0f) {
+            pregamePreviewActive_ = false;
+            const RGB tipColors[] = {AUB_ORANGE, AUB_WHITE, AUB_NAVY};
+            triggerCelebration("TIPOFF! WAR EAGLE!", "trails", tipColors, 3,
+                               2400, 85, 12000, 45, 14, 0, 85);
+            return;
+        }
+        // Balanced preview pacing: 25% Stage 1, 30% Stage 2, 25% Stage 3, 20% Stage 4
+        if (u < 0.25f) {
+            pregameProgress_ = (u / 0.25f) * 0.50f;
+        } else if (u < 0.55f) {
+            pregameProgress_ = 0.50f + ((u - 0.25f) / 0.30f) * 0.3333f;
+        } else if (u < 0.80f) {
+            pregameProgress_ = 0.8333f + ((u - 0.55f) / 0.25f) * 0.1334f;
+        } else {
+            pregameProgress_ = 0.9667f + ((u - 0.80f) / 0.20f) * 0.0333f;
+        }
+        pregameRemainingSec_ = static_cast<uint32_t>(roundf((1.0f - pregameProgress_) * 1800.0f));
+    }
+
+    // Smooth ~30 FPS refresh for breathing/glow effects
+    if (pregameLastTickMs_ != 0 && (now - pregameLastTickMs_) < 33) {
+        return;
+    }
+    pregameLastTickMs_ = now;
+
+    uint8_t br = max<uint8_t>(state_.brightness, 55);
+    strip_.setBrightness(map(br, 0, 100, 0, 255));
+
+    float p = constrain(pregameProgress_, 0.0f, 1.0f);
+
+    if (p < 0.50f) {
+        // STAGE 1 (T-30 -> T-15 min): Calm Auburn Navy & Orange breathing pulse
+        float stageP = p / 0.50f;
+        float periodMs = 4600.0f - stageP * 1400.0f;  // 4.6s -> 3.2s gentle breath
+        float phase = fmodf(static_cast<float>(now), periodMs) / periodMs;
+        float wave = 0.5f - 0.5f * cosf(phase * 2.0f * PI);  // 0..1 smooth cosine
+        // Blend navy -> warm orange on peaks, warming slightly over the 15 minutes
+        float orangePeak = 0.45f + 0.55f * stageP;
+        RGB c = lerpRgb(AUB_NAVY, AUB_ORANGE, wave * orangePeak);
+        float intensity = 0.45f + 0.55f * wave;
+        c.r = static_cast<uint8_t>(roundf(c.r * intensity));
+        c.g = static_cast<uint8_t>(roundf(c.g * intensity));
+        c.b = static_cast<uint8_t>(roundf(c.b * intensity));
+        fillAll(c);
+        strip_.show();
+        return;
+    }
+
+    if (p < 0.8333f) {
+        // STAGE 2 (T-15 -> T-5 min): Visual fill-up progress bar across all pixels
+        float stageP = (p - 0.50f) / 0.3333f;
+        float exactLit = stageP * static_cast<float>(hw_.numPixels);
+        uint16_t fullLit = static_cast<uint16_t>(floorf(exactLit));
+        float tipPulse = 0.5f + 0.5f * sinf(static_cast<float>(now) * 0.008f);
+
+        for (uint16_t i = 0; i < hw_.numPixels; ++i) {
+            uint16_t px = mapClockIndex(static_cast<int32_t>(i));
+            if (i < fullLit) {
+                setPixel(px, AUB_ORANGE);
+            } else if (i == fullLit) {
+                setPixel(px, lerpRgb(AUB_ORANGE, AUB_WHITE, tipPulse));
+            } else {
+                setPixel(px, AUB_DIM_NV);
+            }
+        }
+        strip_.show();
+        return;
+    }
+
+    if (p < 0.9667f) {
+        // STAGE 3 (T-5 -> T-1 min): Accelerating Auburn Orange & Blue chase (220ms -> 55ms)
+        float stageP = (p - 0.8333f) / 0.1334f;
+        uint32_t stepDelay = static_cast<uint32_t>(roundf(220.0f - stageP * 165.0f));
+        if (pregameLastStepMs_ == 0 || (now - pregameLastStepMs_) >= stepDelay) {
+            pregameLastStepMs_ = now;
+            pregameStep_++;
+        }
+        const RGB pattern[] = {
+            AUB_ORANGE, AUB_ORANGE, AUB_ORANGE,
+            AUB_NAVY,   AUB_NAVY,   AUB_NAVY,
+            {0, 0, 0}
+        };
+        const size_t patLen = sizeof(pattern) / sizeof(pattern[0]);
+        for (uint16_t i = 0; i < hw_.numPixels; ++i) {
+            setPixel(i, pattern[(i + pregameStep_) % patLen]);
+        }
+        strip_.show();
+        return;
+    }
+
+    // STAGE 4 (Final 60s -> Tipoff): Blazing Auburn Orange / White / Navy trails (60ms -> 28ms)
+    float stageP = (p - 0.9667f) / 0.0333f;
+    uint32_t stepDelay = static_cast<uint32_t>(roundf(60.0f - stageP * 32.0f));
+    if (pregameLastStepMs_ == 0 || (now - pregameLastStepMs_) >= stepDelay) {
+        pregameLastStepMs_ = now;
+        pregameStep_++;
+    }
+    const RGB trailCols[] = {AUB_ORANGE, AUB_WHITE, AUB_NAVY};
+    const int32_t trailLen = 12;
+    for (uint16_t i = 0; i < hw_.numPixels; ++i) {
+        int32_t stepPos = static_cast<int32_t>(i) + pregameStep_;
+        size_t cIdx = (stepPos / trailLen) % 3;
+        float frac = 1.0f - static_cast<float>(stepPos % trailLen) / static_cast<float>(trailLen - 1);
+        float h, s, v;
+        rgbToHsv(trailCols[cIdx], h, s, v);
+        setPixel(i, hsvToRgb(h, s, v * frac));
+    }
+    strip_.show();
 }
 
 void LedEngine::tickCelebration(uint32_t now) {
@@ -407,6 +590,11 @@ void LedEngine::loop() {
 
     if (alertActive_) {
         tickCelebration(now);
+        return;
+    }
+
+    if (pregamePreviewActive_ || pregameActive_) {
+        tickPregame(now);
         return;
     }
 

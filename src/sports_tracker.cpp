@@ -42,6 +42,7 @@ void SportsTracker::updateConfig(const SportsConfig& cfg) {
     if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(200)) == pdTRUE) {
         cfg_ = cfg;
         cfg_.livePollSec = constrain(cfg_.livePollSec, 5, 60);
+        cfg_.pregameMinutes = constrain(cfg_.pregameMinutes, 5, 60);
         xSemaphoreGive(mutex_);
     }
     forcePoll_ = true;
@@ -104,11 +105,11 @@ void SportsTracker::taskLoop() {
 
             if (cfg.basketballEnabled) {
                 TrackedGame local = basketballSnapshot();
-                pollGame(local, true, cfg.livePollSec, force);
+                pollGame(local, true, cfg.livePollSec, cfg.pregameMinutes, force);
             }
             if (cfg.footballEnabled) {
                 TrackedGame local = footballSnapshot();
-                pollGame(local, true, cfg.livePollSec, force);
+                pollGame(local, true, cfg.livePollSec, cfg.pregameMinutes, force);
             }
         }
         vTaskDelay(pdMS_TO_TICKS(1000));
@@ -135,7 +136,7 @@ time_t SportsTracker::parseIsoUtc(const String& iso) {
     return static_cast<time_t>(days * 86400LL + hr * 3600LL + mn * 60LL);
 }
 
-uint32_t SportsTracker::nextPollIntervalMs(const TrackedGame& game, uint16_t livePollSec) const {
+uint32_t SportsTracker::nextPollIntervalMs(const TrackedGame& game, uint16_t livePollSec, uint16_t pregameMinutes) const {
     if (!game.lastPollOk) {
         return 30000;  // Retry after 30s on network glitch
     }
@@ -147,8 +148,9 @@ uint32_t SportsTracker::nextPollIntervalMs(const TrackedGame& game, uint16_t liv
         time_t startUtc = parseIsoUtc(game.eventDateIso);
         if (now > 1700000000 && startUtc > 0) {
             int64_t secsUntilStart = static_cast<int64_t>(startUtc) - static_cast<int64_t>(now);
-            if (secsUntilStart <= 1200) {
-                return SPORTS_PREGAME_POLL_MS;  // Within 20 min of tipoff/kickoff
+            int64_t preWindow = max<int64_t>(1200, static_cast<int64_t>(pregameMinutes) * 60);
+            if (secsUntilStart <= preWindow) {
+                return SPORTS_PREGAME_POLL_MS;
             }
             return SPORTS_IDLE_POLL_MS;
         }
@@ -331,10 +333,10 @@ bool SportsTracker::fetchEventScoreboard(const String& sportPath, const String& 
     return true;
 }
 
-void SportsTracker::pollGame(TrackedGame& game, bool enabled, uint16_t livePollSec, bool force) {
+void SportsTracker::pollGame(TrackedGame& game, bool enabled, uint16_t livePollSec, uint16_t pregameMinutes, bool force) {
     if (!enabled) return;
     uint32_t now = millis();
-    uint32_t interval = nextPollIntervalMs(game, livePollSec);
+    uint32_t interval = nextPollIntervalMs(game, livePollSec, pregameMinutes);
     if (!force && game.lastPollMs != 0 && (now - game.lastPollMs) < interval) {
         return;
     }
@@ -499,6 +501,11 @@ void SportsTracker::applyEventCelebration(LedEngine& leds, const PendingSportsEv
 }
 
 bool SportsTracker::triggerTestCelebration(LedEngine& leds, const String& preset) {
+    if (preset == "pregame") {
+        leds.startPregamePreview(20000);
+        return true;
+    }
+
     PendingSportsEvent ev;
     ev.valid = true;
     ev.auburnScore = 78;
@@ -530,17 +537,84 @@ bool SportsTracker::triggerTestCelebration(LedEngine& leds, const String& preset
 
 void SportsTracker::loop(LedEngine& leds) {
     PendingSportsEvent ev;
-    bool wantAmbiance = false;
+    SportsConfig cfgCopy;
+    TrackedGame mbbCopy;
+    TrackedGame cfbCopy;
+    bool gotSnap = false;
 
     if (xSemaphoreTake(mutex_, 0) == pdTRUE) {
         if (pendingEvent_.valid) {
             ev = pendingEvent_;
             pendingEvent_.valid = false;
         }
-        bool live = (cfg_.basketballEnabled && basketball_.statusState == "in") ||
-                    (cfg_.footballEnabled && football_.statusState == "in");
-        wantAmbiance = cfg_.gameAmbiance && live;
+        cfgCopy = cfg_;
+        mbbCopy = basketball_;
+        cfbCopy = football_;
+        gotSnap = true;
         xSemaphoreGive(mutex_);
+    }
+
+    if (!gotSnap) return;
+
+    bool anyLive = (cfgCopy.basketballEnabled && mbbCopy.statusState == "in") ||
+                   (cfgCopy.footballEnabled && cfbCopy.statusState == "in");
+    bool wantAmbiance = cfgCopy.gameAmbiance && anyLive;
+
+    // 4-Stage Pre-Game Countdown check (requires NTP UTC time sync)
+    bool pregameMatched = false;
+    time_t nowUtc = time(nullptr);
+    if (cfgCopy.pregameEnabled && !anyLive && nowUtc > 1700000000) {
+        int64_t windowSec = static_cast<int64_t>(constrain(cfgCopy.pregameMinutes, 5, 60)) * 60LL;
+        const TrackedGame* bestGame = nullptr;
+        int64_t bestSecs = windowSec + 1;
+
+        auto consider = [&](const TrackedGame& g, bool en) {
+            if (!en || g.statusState != "pre" || g.eventDateIso.length() == 0) return;
+            time_t startUtc = parseIsoUtc(g.eventDateIso);
+            if (startUtc <= 0) return;
+            int64_t secsUntil = static_cast<int64_t>(startUtc) - static_cast<int64_t>(nowUtc);
+            if (secsUntil > 0 && secsUntil <= windowSec && secsUntil < bestSecs) {
+                bestSecs = secsUntil;
+                bestGame = &g;
+            }
+        };
+        consider(mbbCopy, cfgCopy.basketballEnabled);
+        consider(cfbCopy, cfgCopy.footballEnabled);
+
+        if (bestGame != nullptr) {
+            pregameMatched = true;
+            float progress = 1.0f - static_cast<float>(bestSecs) / static_cast<float>(windowSec);
+            activePregameEventId_ = bestGame->eventId;
+            activePregameSport_ = bestGame->sportKey;
+            activePregameName_ = bestGame->shortName;
+            leds.setPregameState(true, progress, bestGame->shortName, static_cast<uint32_t>(bestSecs));
+        }
+    }
+
+    if (!pregameMatched) {
+        leds.setPregameState(false, 0.0f, "", 0);
+        // If we were actively counting down and reached tipoff/kickoff (or game went live!), fire celebration!
+        if (activePregameEventId_.length() > 0) {
+            bool shouldCelebrateTipoff = cfgCopy.pregameEnabled &&
+                                         (tipoffCelebratedEventId_ != activePregameEventId_);
+            if (shouldCelebrateTipoff) {
+                // Only celebrate if time has reached/passed start or game is now live
+                const TrackedGame& g = (activePregameSport_ == "basketball") ? mbbCopy : cfbCopy;
+                time_t startUtc = parseIsoUtc(g.eventDateIso);
+                bool reachedStart = (g.statusState == "in") ||
+                                    (nowUtc > 1700000000 && startUtc > 0 && nowUtc >= startUtc && (nowUtc - startUtc) <= 180);
+                if (reachedStart) {
+                    tipoffCelebratedEventId_ = activePregameEventId_;
+                    const RGB tipColors[] = {AUBURN_ORANGE, PURE_WHITE, AUBURN_NAVY};
+                    String prefix = (activePregameSport_ == "basketball") ? "TIPOFF! " : "KICKOFF! ";
+                    leds.triggerCelebration(prefix + activePregameName_, "trails", tipColors, 3,
+                                            2500, 85, 14000, 45, 14, 0, 85);
+                }
+            }
+            activePregameEventId_ = "";
+            activePregameSport_ = "";
+            activePregameName_ = "";
+        }
     }
 
     // Manage optional live Game-Day Ambiance cleanly

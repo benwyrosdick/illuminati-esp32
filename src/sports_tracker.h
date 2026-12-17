@@ -9,6 +9,8 @@ struct SportsConfig {
     bool basketballEnabled = true;
     bool footballEnabled = true;
     bool gameAmbiance = false;
+    bool pregameEnabled = true;
+    uint16_t pregameMinutes = 30;
     uint16_t livePollSec = DEFAULT_SPORTS_POLL_SEC;
 };
 
@@ -73,10 +75,15 @@ private:
     bool ambianceActive_ = false;
     RoutineState preAmbianceRoutine_;
 
+    String activePregameEventId_;
+    String activePregameSport_;
+    String activePregameName_;
+    String tipoffCelebratedEventId_;
+
     static void taskEntry(void* param);
     void taskLoop();
 
-    void pollGame(TrackedGame& game, bool enabled, uint16_t livePollSec, bool force);
+    void pollGame(TrackedGame& game, bool enabled, uint16_t livePollSec, uint16_t pregameMinutes, bool force);
     bool fetchTeamNextEvent(const String& sportPath, String& outEventId,
                             String& outShortName, String& outDateIso,
                             String& outState, String& outDetail,
@@ -88,7 +95,7 @@ private:
                               String& outOppAbbr, int& outAubScore, int& outOppScore,
                               bool& outAubWinner, String& outErr);
 
-    uint32_t nextPollIntervalMs(const TrackedGame& game, uint16_t livePollSec) const;
+    uint32_t nextPollIntervalMs(const TrackedGame& game, uint16_t livePollSec, uint16_t pregameMinutes) const;
     static time_t parseIsoUtc(const String& iso);
     static void applyEventCelebration(LedEngine& leds, const PendingSportsEvent& ev);
 };

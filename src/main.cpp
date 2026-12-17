@@ -61,9 +61,11 @@ void setup() {
                   hw.topLight, hw.clockwise ? "cw" : "ccw");
     Serial.printf("[LED] Initial routine='%s', brightness=%u%%, colors=%u\n",
                   routine.name.c_str(), routine.brightness, routine.colorCount);
-    Serial.printf("[Sports] Auburn MBB=%s, CFB=%s, Ambiance=%s, Poll=%us\n",
+    Serial.printf("[Sports] Auburn MBB=%s, CFB=%s, PreGame=%s(%um), Ambiance=%s, Poll=%us\n",
                   sportsCfg.basketballEnabled ? "on" : "off",
                   sportsCfg.footballEnabled ? "on" : "off",
+                  sportsCfg.pregameEnabled ? "on" : "off",
+                  sportsCfg.pregameMinutes,
                   sportsCfg.gameAmbiance ? "on" : "off",
                   sportsCfg.livePollSec);
 

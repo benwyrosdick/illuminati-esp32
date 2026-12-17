@@ -208,6 +208,13 @@ void IlluminatiWebServer::handleStatus() {
     alertObj["active"] = leds_.isCelebrationActive();
     alertObj["label"] = leds_.activeCelebrationLabel();
 
+    JsonObject preObj = doc["pregame"].to<JsonObject>();
+    preObj["active"] = leds_.isPregameActive();
+    preObj["preview"] = leds_.isPregamePreview();
+    preObj["stage"] = leds_.pregameStage();
+    preObj["label"] = leds_.pregameLabel();
+    preObj["remaining_sec"] = leds_.pregameRemainingSec();
+
     auto writeGame = [](JsonObject obj, const TrackedGame& g) {
         obj["sport"] = g.sportKey;
         obj["label"] = g.sportLabel;
@@ -228,6 +235,8 @@ void IlluminatiWebServer::handleStatus() {
     spObj["basketball_enabled"] = scfg.basketballEnabled;
     spObj["football_enabled"] = scfg.footballEnabled;
     spObj["game_ambiance"] = scfg.gameAmbiance;
+    spObj["pregame_enabled"] = scfg.pregameEnabled;
+    spObj["pregame_minutes"] = scfg.pregameMinutes;
     spObj["live_poll_sec"] = scfg.livePollSec;
     writeGame(spObj["basketball"].to<JsonObject>(), sports_.basketballSnapshot());
     writeGame(spObj["football"].to<JsonObject>(), sports_.footballSnapshot());
@@ -538,6 +547,8 @@ void IlluminatiWebServer::handleSportsUpdate() {
     if (req["basketball_enabled"].is<bool>()) cfg.basketballEnabled = req["basketball_enabled"].as<bool>();
     if (req["football_enabled"].is<bool>())   cfg.footballEnabled   = req["football_enabled"].as<bool>();
     if (req["game_ambiance"].is<bool>())      cfg.gameAmbiance      = req["game_ambiance"].as<bool>();
+    if (req["pregame_enabled"].is<bool>())    cfg.pregameEnabled    = req["pregame_enabled"].as<bool>();
+    if (req["pregame_minutes"].is<int>())     cfg.pregameMinutes    = constrain(req["pregame_minutes"].as<int>(), 5, 60);
     if (req["live_poll_sec"].is<int>())       cfg.livePollSec       = constrain(req["live_poll_sec"].as<int>(), 5, 60);
 
     storage_.saveSports(cfg);
@@ -566,14 +577,14 @@ void IlluminatiWebServer::handleSportsTest() {
 
     if (!SportsTracker::triggerTestCelebration(leds_, preset)) {
         JsonDocument res;
-        res["error"] = "Unknown preset (use mbb_1, mbb_2, mbb_3, cfb_1, cfb_2, cfb_3, cfb_td, win)";
+        res["error"] = "Unknown preset (use mbb_1, mbb_2, mbb_3, cfb_1, cfb_2, cfb_3, cfb_td, win, pregame)";
         sendJson(400, res);
         return;
     }
 
     JsonDocument res;
     res["ok"] = true;
-    res["label"] = leds_.activeCelebrationLabel();
+    res["label"] = leds_.isPregamePreview() ? "4-Stage Pre-Game Preview (20s)" : leds_.activeCelebrationLabel();
     sendJson(200, res);
 }
 

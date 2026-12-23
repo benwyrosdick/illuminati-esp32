@@ -32,7 +32,7 @@ public:
 
     void begin(const HardwareConfig& hw, const RoutineState& initialState);
     void applyHardware(const HardwareConfig& hw);
-    void setRoutine(const RoutineState& newState, bool preserveSequence = true);
+    void setRoutine(const RoutineState& newState, bool preserveSequence = true, bool preserveAlert = false);
     void loop();
 
     void startColorOrderTest(uint32_t durationMs = 6000);

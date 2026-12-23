@@ -18,6 +18,7 @@ struct TrackedGame {
     String sportKey;      // "basketball" or "football"
     String sportLabel;    // "Auburn Basketball" or "Auburn Football"
     String sportPath;     // ESPN path segment
+    String secGroup;      // ESPN conference group ID ("23" SEC MBB, "8" SEC CFB)
     String eventId;
     String shortName;
     String statusState;   // "pre", "in", "post", ""
@@ -84,6 +85,12 @@ private:
     void taskLoop();
 
     void pollGame(TrackedGame& game, bool enabled, uint16_t livePollSec, uint16_t pregameMinutes, bool force);
+    bool fetchConferenceScoreboard(const String& sportPath, const String& secGroup,
+                                   bool& outFound, String& outEventId,
+                                   String& outShortName, String& outDateIso,
+                                   String& outState, String& outDetail,
+                                   String& outOppAbbr, int& outAubScore, int& outOppScore,
+                                   bool& outAubWinner, String& outErr);
     bool fetchTeamNextEvent(const String& sportPath, String& outEventId,
                             String& outShortName, String& outDateIso,
                             String& outState, String& outDetail,

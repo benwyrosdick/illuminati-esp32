@@ -5,6 +5,21 @@
 #include <WiFi.h>
 #include <Update.h>
 #include <esp_ota_ops.h>
+#include <esp_system.h>
+
+static const char* resetReasonStr(esp_reset_reason_t r) {
+    switch (r) {
+        case ESP_RST_POWERON:  return "poweron";
+        case ESP_RST_SW:       return "software";
+        case ESP_RST_PANIC:    return "panic";
+        case ESP_RST_INT_WDT:  return "int_wdt";
+        case ESP_RST_TASK_WDT: return "task_wdt";
+        case ESP_RST_WDT:      return "wdt";
+        case ESP_RST_BROWNOUT: return "brownout";
+        case ESP_RST_EXT:      return "external";
+        default:               return "other";
+    }
+}
 
 static bool isSafeLedPin(uint8_t pin) {
     static const uint8_t SAFE_PINS[] = {4, 5, 13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33};
@@ -245,6 +260,9 @@ void IlluminatiWebServer::handleStatus() {
     fwObj["build"] = String(__DATE__) + " " + String(__TIME__);
     const esp_partition_t* running = esp_ota_get_running_partition();
     fwObj["partition"] = running ? running->label : "unknown";
+    fwObj["uptime_sec"] = millis() / 1000UL;
+    fwObj["reset_reason"] = resetReasonStr(esp_reset_reason());
+    fwObj["free_heap"] = ESP.getFreeHeap();
 
     sendJson(200, doc);
 }

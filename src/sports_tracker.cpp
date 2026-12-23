@@ -10,16 +10,67 @@ static const RGB AUBURN_ORANGE = {229, 96, 0};
 static const RGB AUBURN_NAVY   = {11, 35, 128};
 static const RGB PURE_WHITE    = {255, 255, 255};
 
+// Buffered reader for ArduinoJson over WiFiClientSecure: avoids 1-byte virtual reads
+// and properly waits across 16 KB TLS record boundaries instead of returning false EOF.
+struct TlsReader {
+    WiFiClient* client;
+    uint8_t buf[512];
+    size_t pos = 0;
+    size_t len = 0;
+
+    explicit TlsReader(WiFiClient* c) : client(c) {}
+
+    bool refill() {
+        pos = 0;
+        len = 0;
+        uint32_t start = millis();
+        while (millis() - start < 6000) {
+            int avail = client->available();
+            if (avail > 0) {
+                int n = client->read(buf, min<size_t>(sizeof(buf), static_cast<size_t>(avail)));
+                if (n > 0) {
+                    len = static_cast<size_t>(n);
+                    return true;
+                }
+            }
+            if (!client->connected()) {
+                return false;
+            }
+            vTaskDelay(pdMS_TO_TICKS(2));
+        }
+        return false;
+    }
+
+    int read() {
+        if (pos >= len && !refill()) return -1;
+        return buf[pos++];
+    }
+
+    size_t readBytes(char* out, size_t maxLen) {
+        size_t total = 0;
+        while (total < maxLen) {
+            if (pos >= len && !refill()) break;
+            size_t take = min(maxLen - total, len - pos);
+            memcpy(out + total, buf + pos, take);
+            pos += take;
+            total += take;
+        }
+        return total;
+    }
+};
+
 SportsTracker::SportsTracker() {
     mutex_ = xSemaphoreCreateMutex();
 
     basketball_.sportKey   = "basketball";
     basketball_.sportLabel = "Auburn Basketball";
     basketball_.sportPath  = "basketball/mens-college-basketball";
+    basketball_.secGroup   = "23";
 
     football_.sportKey     = "football";
     football_.sportLabel   = "Auburn Football";
     football_.sportPath    = "football/college-football";
+    football_.secGroup     = "8";
 }
 
 void SportsTracker::begin(const SportsConfig& cfg) {
@@ -30,7 +81,7 @@ void SportsTracker::begin(const SportsConfig& cfg) {
     xTaskCreatePinnedToCore(
         taskEntry,
         "SportsTracker",
-        10240,
+        16384,
         this,
         1,
         nullptr,
@@ -201,6 +252,91 @@ static void extractCompetitionFields(JsonObject comp,
     }
 }
 
+bool SportsTracker::fetchConferenceScoreboard(const String& sportPath, const String& secGroup,
+                                              bool& outFound, String& outEventId,
+                                              String& outShortName, String& outDateIso,
+                                              String& outState, String& outDetail,
+                                              String& outOppAbbr, int& outAubScore, int& outOppScore,
+                                              bool& outAubWinner, String& outErr) {
+    outFound = false;
+    WiFiClientSecure client;
+    client.setInsecure();
+    client.setHandshakeTimeout(8);
+
+    HTTPClient http;
+    http.useHTTP10(true);
+    http.setTimeout(10000);
+    String url = "https://site.api.espn.com/apis/site/v2/sports/" + sportPath + "/scoreboard?groups=" + secGroup;
+
+    if (!http.begin(client, url)) {
+        outErr = "HTTP begin failed";
+        return false;
+    }
+    int code = http.GET();
+    if (code != HTTP_CODE_OK) {
+        outErr = "HTTP " + String(code);
+        http.end();
+        return false;
+    }
+
+    JsonDocument filter;
+    JsonObject evF = filter["events"][0].to<JsonObject>();
+    evF["id"] = true;
+    evF["shortName"] = true;
+    evF["date"] = true;
+    JsonObject compF = evF["competitions"][0].to<JsonObject>();
+    compF["status"]["type"]["state"] = true;
+    compF["status"]["type"]["shortDetail"] = true;
+    JsonObject cF = compF["competitors"][0].to<JsonObject>();
+    cF["id"] = true;
+    cF["team"]["abbreviation"] = true;
+    cF["score"] = true;
+    cF["winner"] = true;
+
+    JsonDocument doc;
+    TlsReader reader(http.getStreamPtr());
+    DeserializationError derr = deserializeJson(
+        doc, reader,
+        DeserializationOption::Filter(filter),
+        DeserializationOption::NestingLimit(24));
+    http.end();
+
+    if (derr) {
+        outErr = String("JSON: ") + derr.c_str();
+        return false;
+    }
+
+    // Prioritize any LIVE ("in") Auburn game, then "pre", then "post"
+    int bestRank = -1;
+    JsonArray events = doc["events"].as<JsonArray>();
+    for (JsonObject ev : events) {
+        JsonObject comp = ev["competitions"][0];
+        bool hasAuburn = false;
+        JsonArray comps = comp["competitors"].as<JsonArray>();
+        for (JsonObject c : comps) {
+            String cid = c["id"] | "";
+            String abbr = c["team"]["abbreviation"] | "";
+            if (cid == AUBURN_TEAM_ID || abbr == "AUB") {
+                hasAuburn = true;
+                break;
+            }
+        }
+        if (!hasAuburn) continue;
+
+        String st = comp["status"]["type"]["state"] | "";
+        int rank = (st == "in") ? 3 : ((st == "pre") ? 2 : 1);
+        if (rank > bestRank) {
+            bestRank = rank;
+            outFound = true;
+            outEventId   = ev["id"] | "";
+            outShortName = ev["shortName"] | "";
+            outDateIso   = ev["date"] | "";
+            extractCompetitionFields(comp, outState, outDetail, outOppAbbr, outAubScore, outOppScore, outAubWinner);
+        }
+    }
+    return true;
+}
+
 bool SportsTracker::fetchTeamNextEvent(const String& sportPath, String& outEventId,
                                        String& outShortName, String& outDateIso,
                                        String& outState, String& outDetail,
@@ -241,8 +377,9 @@ bool SportsTracker::fetchTeamNextEvent(const String& sportPath, String& outEvent
     cF["winner"] = true;
 
     JsonDocument doc;
+    TlsReader reader(http.getStreamPtr());
     DeserializationError derr = deserializeJson(
-        doc, http.getStream(),
+        doc, reader,
         DeserializationOption::Filter(filter),
         DeserializationOption::NestingLimit(24));
     http.end();
@@ -315,8 +452,9 @@ bool SportsTracker::fetchEventScoreboard(const String& sportPath, const String& 
     cF["winner"] = true;
 
     JsonDocument doc;
+    TlsReader reader(http.getStreamPtr());
     DeserializationError derr = deserializeJson(
-        doc, http.getStream(),
+        doc, reader,
         DeserializationOption::Filter(filter),
         DeserializationOption::NestingLimit(24));
     http.end();
@@ -371,9 +509,17 @@ void SportsTracker::pollGame(TrackedGame& game, bool enabled, uint16_t livePollS
                                   shortName, dateIso, state, detail,
                                   oppAbbr, aubScore, oppScore, aubWinner, err);
     } else {
-        ok = fetchTeamNextEvent(game.sportPath, newEventId,
-                                shortName, dateIso, state, detail,
-                                oppAbbr, aubScore, oppScore, aubWinner, err);
+        // First check today's SEC conference scoreboard so in-progress games are ALWAYS found
+        // (ESPN's /teams/2 endpoint drops games from nextEvent as soon as they tip off!)
+        bool foundInScoreboard = false;
+        ok = fetchConferenceScoreboard(game.sportPath, game.secGroup, foundInScoreboard,
+                                       newEventId, shortName, dateIso, state, detail,
+                                       oppAbbr, aubScore, oppScore, aubWinner, err);
+        if (!ok || !foundInScoreboard) {
+            ok = fetchTeamNextEvent(game.sportPath, newEventId,
+                                    shortName, dateIso, state, detail,
+                                    oppAbbr, aubScore, oppScore, aubWinner, err);
+        }
     }
 
     PendingSportsEvent triggered;
@@ -617,7 +763,7 @@ void SportsTracker::loop(LedEngine& leds) {
         }
     }
 
-    // Manage optional live Game-Day Ambiance cleanly
+    // Manage optional live Game-Day Ambiance cleanly (preserveAlert=true so Tipoff/Score flashes aren't cancelled!)
     if (wantAmbiance && !ambianceActive_) {
         preAmbianceRoutine_ = leds.state();
         RoutineState aub;
@@ -628,11 +774,11 @@ void SportsTracker::loop(LedEngine& leds) {
         aub.colorCount = 2;
         aub.colors[0] = AUBURN_ORANGE;
         aub.colors[1] = AUBURN_NAVY;
-        leds.setRoutine(aub, false);
+        leds.setRoutine(aub, false, true);
         ambianceActive_ = true;
         Serial.println("[Sports] Game-day ambiance activated");
     } else if (!wantAmbiance && ambianceActive_) {
-        leds.setRoutine(preAmbianceRoutine_, false);
+        leds.setRoutine(preAmbianceRoutine_, false, true);
         ambianceActive_ = false;
         Serial.println("[Sports] Game-day ambiance ended; restored previous routine");
     }

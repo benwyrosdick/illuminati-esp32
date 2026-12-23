@@ -31,6 +31,8 @@ void WifiManager::startStaConnect() {
     } else {
         WiFi.mode(WIFI_STA);
     }
+    WiFi.setSleep(false);
+    WiFi.setTxPower(WIFI_POWER_19_5dBm);
     WiFi.setHostname(cfg_.hostname.c_str());
     WiFi.begin(cfg_.ssid.c_str(), cfg_.password.c_str());
 }

@@ -1,0 +1,16 @@
+src/led_engine.cpp
+  h_4d9554034adb05 111-114,128,145,158-160,176,241-245,251,253-254,265,277,302,363,448-450,456-457,459,476-488,573,575,579-582,584-585,587,617,639
+src/led_engine.h
+  h_4d9554034adb05 112-113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d81e6d076d8bdef103c02ad6683d58f16aa3ff48",
+  "prompts": {},
+  "humans": {
+    "h_4d9554034adb05": {
+      "author": "Ben Wyrosdick <ben.wyrosdick@gmail.com>"
+    }
+  }
+}

@@ -145,5 +145,4 @@ private:
     void tickRainbow();
     void tickTrails();
     void tickTwinkle();
-    void tickClock();
 };

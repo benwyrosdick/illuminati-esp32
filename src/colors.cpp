@@ -17,7 +17,7 @@ const size_t NAMED_COLORS_COUNT = sizeof(NAMED_COLORS) / sizeof(NAMED_COLORS[0])
 static const RGB THEME_MARDI_GRAS[] = {{0, 255, 0}, {255, 255, 0}, {128, 0, 255}};
 static const RGB THEME_RAINBOW[]    = {{255, 0, 0}, {255, 127, 0}, {255, 255, 0}, {0, 255, 0}, {0, 0, 255}, {128, 0, 255}, {255, 0, 255}};
 static const RGB THEME_XMAS[]       = {{255, 0, 0}, {0, 255, 0}, {255, 255, 255}};
-static const RGB THEME_EASTER[]     = {{0, 255, 255}, {0, 255, 128}, {0, 255, 0}, {255, 0, 255}, {255, 255, 0}};
+static const RGB THEME_EASTER[]     = {{0, 255, 255}, {0, 255, 96}, {255, 0, 255}, {255, 255, 0}};
 static const RGB THEME_RGB[]        = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}};
 static const RGB THEME_AUBURN[]     = {{229, 96, 0}, {11, 35, 128}};
 
@@ -33,15 +33,14 @@ const size_t NAMED_THEMES_COUNT = sizeof(NAMED_THEMES) / sizeof(NAMED_THEMES[0])
 
 const char* ROUTINE_NAMES[] = {
     "off",
+    "solid",
     "chase",
-    "cycle",
     "fade",
     "flicker",
-    "rainbow",
-    "solid",
     "trails",
     "twinkle",
-    "clock",
+    "cycle",
+    "rainbow",
 };
 const size_t ROUTINE_NAMES_COUNT = sizeof(ROUTINE_NAMES) / sizeof(ROUTINE_NAMES[0]);
 

@@ -24,7 +24,7 @@ Connect the two control wires from your LED strip to the ESP32:
 
 ## Features
 
-- **All 10 original routines**: `off`, `solid`, `chase`, `cycle`, `fade`, `flicker`, `rainbow`, `trails`, `twinkle`, `clock` (NTP-synced local time)
+- **9 routines**: Color routines (`solid`, `chase`, `fade`, `flicker`, `trails`, `twinkle`) + auto-spectrum/standby (`rainbow`, `cycle`, `off`)
 - **Live Auburn Basketball & Football tracking**: Background ESPN polling (Core 0, no animation stutter) that detects live Auburn scores (`+1`, `+2`, `+3`, touchdowns, and wins), flashes + plays an Auburn orange & blue celebration overlay, and automatically restores your previous lights. Includes an optional **Game-Day Ambiance** toggle and instant **Test Celebration** buttons in the **Auburn Sports** tab.
 - **Built-in palette & themes**: `mardi_gras`, `rainbow`, `xmas`, `easter`, `rgb`, `auburn`, plus custom color picker
 - **Live runtime configuration**: Pixel count, GPIO pin, RGB/RGBW color order, clock top light & direction, mDNS hostname, and timezone all saved to NVS flash

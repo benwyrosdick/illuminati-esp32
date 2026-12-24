@@ -69,7 +69,7 @@ pre.resp.show{display:block}
     <div><strong>Base URL:</strong> <code id="baseUrl"></code> · <strong>CORS:</strong> Enabled (<code>*</code>) · <strong>Auth:</strong> None (LAN only)</div>
     <p>Click any endpoint below to inspect its parameters, copy a ready-to-run <code>curl</code> command, or test it live against your ESP32.</p>
     <div class="chips">
-      <span class="chip">Routines: off, solid, chase, cycle, fade, flicker, rainbow, trails, twinkle, clock</span>
+      <span class="chip">Routines: off, solid, chase, fade, flicker, trails, twinkle, cycle, rainbow</span>
       <span class="chip">Themes: mardi_gras, rainbow, xmas, easter, rgb, auburn</span>
       <span class="chip">Colors: red, orange, yellow, green, blue, indigo, violet, white, black, #RRGGBB, 0-360°</span>
     </div>
@@ -101,7 +101,7 @@ const SECTIONS = [
         summary: 'Set routine & parameters (JSON)',
         desc: 'Updates the active LED routine and persists to NVS flash after 2 seconds. Colors can be RGB tuples ([229,96,0]) or strings (color names, theme names like "auburn", 6-char hex, or hue degrees).',
         params: [
-          ['name', 'string', 'off | solid | chase | cycle | fade | flicker | rainbow | trails | twinkle | clock'],
+          ['name', 'string', 'off | solid | chase | fade | flicker | trails | twinkle | cycle | rainbow'],
           ['colors', 'array', 'Up to 16 colors: [r,g,b] or strings ("auburn", "red", "ff6600", "120")'],
           ['brightness', 'int', '1–100 (%)'],
           ['delay', 'int', '5–2000 (ms between animation ticks)'],
@@ -129,7 +129,7 @@ const SECTIONS = [
         summary: 'Legacy query-parameter routine endpoint',
         desc: 'Compatible with the original Raspberry Pi illuminati Flask server. Repeatable color query params accept theme names, named colors, 6-char hex, or hue degrees.',
         params: [
-          ['name (path)', 'string', 'Routine name (e.g. solid, chase, rainbow, twinkle, clock)'],
+          ['name (path)', 'string', 'Routine name (e.g. solid, chase, rainbow, twinkle)'],
           ['color', 'query (repeatable)', 'e.g. ?color=ff0000&color=00ff00 or ?color=auburn'],
           ['brightness', 'query int', '1–100'],
           ['delay', 'query int', '5–2000 ms'],
@@ -240,8 +240,8 @@ const SECTIONS = [
           ['num_pixels', 'int', '1–600'],
           ['data_pin', 'int', 'Safe ESP32 GPIOs: 4,5,13,14,16,17,18,19,21,22,23,25,26,27,32,33'],
           ['pixel_order', 'string', 'GRB | RGB | BRG | RBG | GRBW | RGBW'],
-          ['top_light', 'int', '0..(num_pixels-1) — 12 o\'clock pixel for clock routine'],
-          ['clockwise', 'bool', 'Clock hand direction'],
+          ['top_light', 'int', '0..(num_pixels-1) — start pixel for pre-game fill bar'],
+          ['clockwise', 'bool', 'Pre-game fill bar direction'],
           ['hostname', 'string', 'mDNS hostname (e.g. "illuminati" -> illuminati.local)'],
           ['tz', 'string', 'POSIX TZ string (e.g. "CST6CDT,M3.2.0,M11.1.0")']
         ],

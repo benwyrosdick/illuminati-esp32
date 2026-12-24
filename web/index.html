@@ -34,6 +34,11 @@ main{max-width:780px;margin:0 auto;padding:16px}
 h2{margin:0;font-size:.88rem;text-transform:uppercase;letter-spacing:.8px;color:var(--muted)}
 .hint{font-size:.8rem;color:var(--muted)}
 .routines{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
+.rgroup-label{font-size:.74rem;font-weight:700;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);margin:12px 0 7px;display:flex;align-items:center;gap:6px}
+.rgroup-label:first-child{margin-top:0}
+.rgroup-sub{font-weight:500;text-transform:none;letter-spacing:0;opacity:.8}
+.card.muted-colors{opacity:.65;transition:opacity .18s}
+.card.muted-colors:hover{opacity:1}
 .rbtn{padding:11px 8px;border-radius:10px;border:1px solid var(--border);background:var(--card2);color:var(--text);font-weight:600;font-size:.88rem;text-transform:capitalize;cursor:pointer;transition:.12s}
 .rbtn:hover{border-color:var(--accent)}
 .rbtn.active{background:linear-gradient(135deg,var(--accent),var(--accent2));border-color:transparent;color:#fff;box-shadow:0 4px 14px rgba(108,140,255,.3)}
@@ -128,7 +133,10 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
         <h2>Routine</h2>
         <span class="hint" id="clockReadout"></span>
       </div>
-      <div class="routines" id="routinesGrid"></div>
+      <div class="rgroup-label">Color Routines <span class="rgroup-sub">· uses Active Colors</span></div>
+      <div class="routines" id="colorRoutinesGrid"></div>
+      <div class="rgroup-label">Auto Spectrum &amp; Off <span class="rgroup-sub">· ignores Active Colors</span></div>
+      <div class="routines" id="autoRoutinesGrid"></div>
     </div>
 
     <div class="card">
@@ -143,7 +151,10 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
 
     <div class="card" id="colorsCard">
       <div class="card-head">
-        <h2>Active Colors</h2>
+        <div style="display:flex;align-items:center;gap:8px">
+          <h2>Active Colors</h2>
+          <span class="badge hidden" id="colorUsageBadge"></span>
+        </div>
         <button class="btn sm" onclick="clearColors()">Clear</button>
       </div>
       <div class="swatches" id="activeColors"></div>
@@ -350,12 +361,12 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
           </select>
         </div>
         <div class="field">
-          <label for="hwTop">Top Light Index (for Clock)</label>
+          <label for="hwTop">Start Light Index (Pre-Game Bar)</label>
           <input type="number" id="hwTop" min="0" max="599" value="4">
         </div>
       </div>
       <div class="toggle-row" style="margin-top:12px">
-        <label for="hwCw" style="font-size:.9rem;font-weight:600">Clock Direction: Clockwise</label>
+        <label for="hwCw" style="font-size:.9rem;font-weight:600">Fill Direction: Clockwise</label>
         <input type="checkbox" id="hwCw" checked>
       </div>
       <div class="actions">
@@ -462,6 +473,9 @@ let lastActiveRoutine = 'rainbow';
 let updateTimer = null;
 let pushSeq = 0;
 
+const COLOR_ROUTINES = ['solid','chase','fade','flicker','trails','twinkle'];
+const AUTO_ROUTINES  = ['rainbow','cycle','off'];
+
 const ROUTINE_PARAMS = {
   off:      [],
   solid:    ['length','spacing','surround_spacing'],
@@ -471,8 +485,7 @@ const ROUTINE_PARAMS = {
   flicker:  ['delay','spread'],
   rainbow:  ['delay','reverse'],
   trails:   ['delay','length','reverse'],
-  twinkle:  ['delay','length','spacing','surround_spacing'],
-  clock:    ['delay']
+  twinkle:  ['delay','length','spacing','surround_spacing']
 };
 
 function toast(msg){
@@ -558,16 +571,31 @@ function renderAll(){
     bar.style.background = '#1d2433';
   }
 
-  // Routines grid
-  const rg = document.getElementById('routinesGrid');
-  rg.innerHTML = '';
-  state.routines.forEach(name => {
-    const b = document.createElement('button');
-    b.className = 'rbtn' + (name === r.name ? ' active' : '');
-    b.textContent = name;
-    b.onclick = () => selectRoutine(name);
-    rg.appendChild(b);
-  });
+  // Routines grids (Color Routines vs Auto Spectrum & Off)
+  const avail = new Set(state.routines || []);
+  const fillRoutineGrid = (elId, list) => {
+    const g = document.getElementById(elId);
+    g.innerHTML = '';
+    list.filter(name => avail.has(name)).forEach(name => {
+      const b = document.createElement('button');
+      b.className = 'rbtn' + (name === r.name ? ' active' : '');
+      b.textContent = name;
+      b.onclick = () => selectRoutine(name);
+      g.appendChild(b);
+    });
+  };
+  fillRoutineGrid('colorRoutinesGrid', COLOR_ROUTINES);
+  fillRoutineGrid('autoRoutinesGrid', AUTO_ROUTINES);
+
+  const usesColors = COLOR_ROUTINES.includes(r.name);
+  document.getElementById('colorsCard').classList.toggle('muted-colors', !usesColors);
+  const usageBadge = document.getElementById('colorUsageBadge');
+  if(!usesColors){
+    usageBadge.textContent = `Not used by ${r.name}`;
+    usageBadge.classList.remove('hidden');
+  }else{
+    usageBadge.classList.add('hidden');
+  }
 
   // Active colors
   const ac = document.getElementById('activeColors');
@@ -586,9 +614,9 @@ function renderAll(){
   });
   const hint = document.getElementById('colorHint');
   if(r.name === 'rainbow' || r.name === 'cycle'){
-    hint.textContent = `${r.name} automatically cycles through the full spectrum.`;
-  }else if(r.name === 'clock'){
-    hint.textContent = 'Colors map to Hour, Minute, and Second hands (defaults: Red, Green, Blue).';
+    hint.textContent = `${r.name} generates its own full spectrum — Active Colors aren't used until you pick a Color Routine above.`;
+  }else if(r.name === 'off'){
+    hint.textContent = 'Lights are off — tap any color below to switch to Solid.';
   }else if(!a.colors || a.colors.length === 0){
     hint.textContent = 'No colors selected — tap colors or a theme below.';
   }else{
@@ -1050,7 +1078,7 @@ loadStatus();
 setInterval(()=>{
   if(!state) return;
   const activeOverlay = (state.alert && state.alert.active) || (state.pregame && state.pregame.active);
-  if(currentTab === 'sports' || activeOverlay || state.routine.name === 'clock'){
+  if(currentTab === 'sports' || activeOverlay){
     loadStatus();
   }
 }, 3000);

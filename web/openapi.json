@@ -23,7 +23,7 @@
       "get": {
         "summary": "Set routine via query parameters (legacy)",
         "parameters": [
-          { "name": "name", "in": "path", "required": true, "schema": { "type": "string", "enum": ["off","chase","cycle","fade","flicker","rainbow","solid","trails","twinkle","clock"] } },
+          { "name": "name", "in": "path", "required": true, "schema": { "type": "string", "enum": ["off","solid","chase","fade","flicker","trails","twinkle","cycle","rainbow"] } },
           { "name": "color", "in": "query", "description": "Repeatable. Theme name, color name, 6-char hex, or hue degrees.", "schema": { "type": "string" } },
           { "name": "brightness", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100 } },
           { "name": "delay", "in": "query", "schema": { "type": "integer", "minimum": 5, "maximum": 2000 } },
@@ -46,7 +46,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "name": { "type": "string", "enum": ["off","chase","cycle","fade","flicker","rainbow","solid","trails","twinkle","clock"] },
+                  "name": { "type": "string", "enum": ["off","solid","chase","fade","flicker","trails","twinkle","cycle","rainbow"] },
                   "colors": { "type": "array", "description": "Array of [r,g,b] tuples or color/theme/hex strings" },
                   "brightness": { "type": "integer", "minimum": 1, "maximum": 100 },
                   "delay": { "type": "integer", "minimum": 5, "maximum": 2000 },

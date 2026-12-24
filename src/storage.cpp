@@ -45,6 +45,7 @@ void Storage::loadRoutine(RoutineState& state) {
     }
 
     state.name            = prefs.getString("r_name", "rainbow");
+    if (!LedEngine::isValidRoutine(state.name)) state.name = "rainbow";
     state.brightness      = prefs.getUChar("r_bright", 50);
     state.delayMs         = prefs.getUShort("r_delay", 100);
     state.length          = prefs.getUShort("r_len", 1);

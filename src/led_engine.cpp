@@ -81,8 +81,6 @@ void LedEngine::applyRoutineDefaults(const String& rawName, RoutineState& target
         target.length = 20;
     } else if (name == "twinkle") {
         target.delayMs = 100;
-    } else if (name == "clock") {
-        target.delayMs = 100;
     }
 }
 
@@ -546,7 +544,7 @@ void LedEngine::rebuildEnumeratedColors() {
 void LedEngine::updateSequenceMax() {
     if (state_.name == "chase") {
         sequenceMax_ = static_cast<int32_t>(enumeratedCount_);
-    } else if (state_.name == "cycle" || state_.name == "clock") {
+    } else if (state_.name == "cycle") {
         sequenceMax_ = 360;
     } else if (state_.name == "rainbow") {
         sequenceMax_ = 150;
@@ -656,8 +654,6 @@ void LedEngine::loop() {
         tickTrails();
     } else if (state_.name == "twinkle") {
         tickTwinkle();
-    } else if (state_.name == "clock") {
-        tickClock();
     }
 }
 
@@ -785,53 +781,5 @@ void LedEngine::tickTwinkle() {
         rgbToHsv(base, h, s, v);
         setPixel(pos, hsvToRgb(h, s, v * randomFloat(0.2f, 1.0f)));
     }
-    strip_.show();
-}
-
-void LedEngine::tickClock() {
-    struct timeval tv;
-    gettimeofday(&tv, nullptr);
-    struct tm tmNow;
-    localtime_r(&tv.tv_sec, &tmNow);
-
-    float hourVal, minVal, secVal;
-    if (tmNow.tm_year >= 100) {
-        hourVal = static_cast<float>(tmNow.tm_hour % 12) + (tmNow.tm_min / 60.0f);
-        minVal  = static_cast<float>(tmNow.tm_min) / 5.0f;
-        secVal  = (static_cast<float>(tmNow.tm_sec) + (static_cast<float>(tv.tv_usec) / 1000000.0f)) / 5.0f;
-    } else {
-        // Fallback before NTP sync: run smoothly from uptime
-        double secs = static_cast<double>(millis()) / 1000.0;
-        hourVal = fmod(secs / 3600.0, 12.0);
-        minVal  = fmod(secs / 60.0, 60.0) / 5.0;
-        secVal  = fmod(secs, 60.0) / 5.0;
-    }
-
-    float lightsPerHour = static_cast<float>(hw_.numPixels) / 12.0f;
-
-    strip_.clear();
-
-    const RGB black = {0, 0, 0};
-    RGB hourColor   = (enumerated_[0] != black) ? enumerated_[0] : RGB{255, 0, 0};
-    RGB minuteColor = (enumeratedCount_ > 1 && enumerated_[1] != black) ? enumerated_[1] : RGB{0, 255, 0};
-    RGB secondColor = (enumeratedCount_ > 2 && enumerated_[2] != black) ? enumerated_[2] : RGB{0, 0, 255};
-
-    // Smooth anti-aliased second hand
-    float secLight = lightsPerHour * secVal;
-    int32_t leading = static_cast<int32_t>(floorf(secLight));
-    int32_t trailing = leading + 1;
-    float trailingIntensity = secLight - static_cast<float>(leading);
-    float leadingIntensity = 1.0f - trailingIntensity;
-
-    float sh, ss, sv;
-    rgbToHsv(secondColor, sh, ss, sv);
-    setPixel(mapClockIndex(leading),  hsvToRgb(sh, ss, sv * leadingIntensity));
-    setPixel(mapClockIndex(trailing), hsvToRgb(sh, ss, sv * trailingIntensity));
-
-    // Minute and hour hands
-    setPixel(mapClockIndex(static_cast<int32_t>(roundf(lightsPerHour * minVal))), minuteColor);
-    setPixel(mapClockIndex(static_cast<int32_t>(roundf(lightsPerHour * hourVal))), hourColor);
-
-    incrementSequence();
     strip_.show();
 }

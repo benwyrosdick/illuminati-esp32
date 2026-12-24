@@ -1,0 +1,30 @@
+README.md
+  h_4d9554034adb05 27
+src/api_docs.h
+  h_4d9554034adb05 7-63,66-70,72,77-79,81-84,87-88,90-426,432-552
+src/colors.cpp
+  h_4d9554034adb05 20,36,42-43
+src/led_engine.cpp
+  h_4d9554034adb05 547
+src/storage.cpp
+  h_4d9554034adb05 48
+src/web_ui.h
+  h_4d9554034adb05 8-735
+web/docs.html
+  h_4d9554034adb05 72,104,132,243-244
+web/index.html
+  h_4d9554034adb05 37-41,136-139,154-157,364,369,476-478,488,574-598,617-619,1081
+web/openapi.json
+  h_4d9554034adb05 26,49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "92249399d9b8a7dadd644c1755cb5c49591566b9",
+  "prompts": {},
+  "humans": {
+    "h_4d9554034adb05": {
+      "author": "Ben Wyrosdick <ben.wyrosdick@gmail.com>"
+    }
+  }
+}

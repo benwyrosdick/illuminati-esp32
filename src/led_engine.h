@@ -109,6 +109,8 @@ private:
     uint32_t alertLastTickMs_ = 0;
     int32_t alertSequence_ = 0;
     uint8_t alertBrightness_ = 80;
+    uint8_t activeBrightness_ = 50;
+    bool alertPhase2Started_ = false;
 
     // Pre-game 4-stage hype countdown state (never mutates user's saved state_)
     bool pregameActive_ = false;

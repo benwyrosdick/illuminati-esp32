@@ -108,7 +108,10 @@ void LedEngine::applyHardware(const HardwareConfig& hw) {
     strip_.updateType(type);
     strip_.updateLength(hw_.numPixels);
     strip_.begin();
-    strip_.setBrightness(map(constrain(state_.brightness, 1, 100), 0, 100, 0, 255));
+    // Keep NeoPixel hardware brightness permanently at 255 and scale in packRawRgbw()
+    // so changing brightness never destructively rescales/wraps existing pixels in RAM.
+    strip_.setBrightness(255);
+    activeBrightness_ = constrain(state_.brightness, 1, 100);
     strip_.clear();
     strip_.show();
     forceImmediateTick_ = true;
@@ -122,6 +125,7 @@ void LedEngine::setRoutine(const RoutineState& newState, bool preserveSequence, 
     }
 
     String prevName = state_.name;
+    uint8_t prevBrightness = state_.brightness;
     state_ = newState;
     state_.name.toLowerCase();
     if (!isValidRoutine(state_.name)) {
@@ -138,7 +142,7 @@ void LedEngine::setRoutine(const RoutineState& newState, bool preserveSequence, 
     }
 
     if (!alertActive_) {
-        strip_.setBrightness(map(state_.brightness, 0, 100, 0, 255));
+        activeBrightness_ = state_.brightness;
     }
     rebuildEnumeratedColors();
     updateSequenceMax();
@@ -151,8 +155,9 @@ void LedEngine::setRoutine(const RoutineState& newState, bool preserveSequence, 
         sequence_ = 0;
     }
 
-    // If switching into twinkle/flicker from another mode, seed strip with base colors or clear so it starts cleanly
-    if (!alertActive_ && prevName != state_.name && (state_.name == "twinkle" || state_.name == "flicker")) {
+    // Seed strip when switching into twinkle/flicker or changing their brightness
+    if (!alertActive_ && (state_.name == "twinkle" || state_.name == "flicker") &&
+        (prevName != state_.name || prevBrightness != state_.brightness)) {
         for (uint16_t i = 0; i < hw_.numPixels; ++i) {
             setPixel(i, enumerated_[i % enumeratedCount_]);
         }
@@ -168,7 +173,7 @@ void LedEngine::startColorOrderTest(uint32_t durationMs) {
     testActive_ = true;
     testEndMs_ = millis() + durationMs;
 
-    strip_.setBrightness(map(max<uint8_t>(state_.brightness, 25), 0, 100, 0, 255));
+    activeBrightness_ = max<uint8_t>(state_.brightness, 25);
     strip_.clear();
     // Light first 12 pixels in groups of 4: [0]=Red, [1]=Green, [2]=Blue, [3]=White
     uint16_t count = min<uint16_t>(hw_.numPixels, 12);
@@ -233,18 +238,20 @@ void LedEngine::triggerCelebration(const String& label,
         alertEnumeratedCount_ = 1;
     }
 
-    uint32_t now = millis();
-    alertStartMs_ = now;
-    alertFlashEndMs_ = now + flashMs;
-    alertEndMs_ = now + max<uint32_t>(totalMs, flashMs + 1000);
+    // Brief 35ms settle so HTTP/Wi-Fi TX finishes before the first RMT LED frame
+    uint32_t startAt = millis() + 35;
+    alertStartMs_ = startAt;
+    alertFlashEndMs_ = startAt + flashMs;
+    alertEndMs_ = startAt + max<uint32_t>(totalMs, flashMs + 1000);
     alertFlashIntervalMs_ = max<uint16_t>(40, flashIntervalMs);
     alertPatternDelayMs_ = max<uint16_t>(15, patternDelayMs);
     alertPatternLength_ = max<uint16_t>(2, patternLength);
     alertLastTickMs_ = 0;
     alertSequence_ = 0;
+    alertPhase2Started_ = false;
     alertBrightness_ = max<uint8_t>(state_.brightness, constrain(minBrightness, 1, 100));
-
-    strip_.setBrightness(map(alertBrightness_, 0, 100, 0, 255));
+    activeBrightness_ = alertBrightness_;
+    strip_.clear();
     Serial.printf("[Alert] Triggered '%s' (%s, %lums)\n",
                   alertLabel_.c_str(), alertPattern_.c_str(),
                   static_cast<unsigned long>(totalMs));
@@ -255,9 +262,7 @@ void LedEngine::cancelCelebration() {
     alertActive_ = false;
     pregamePreviewActive_ = false;
     if (!changed) return;
-    if (!alertActive_) {
-        strip_.setBrightness(map(state_.brightness, 0, 100, 0, 255));
-    }
+    activeBrightness_ = state_.brightness;
     forceImmediateTick_ = true;
 }
 
@@ -269,9 +274,7 @@ void LedEngine::setPregameState(bool active, float progress01, const String& lab
         pregameLabel_ = label;
         pregameRemainingSec_ = remainingSec;
     } else if (wasActive && !pregamePreviewActive_ && !alertActive_) {
-        if (!alertActive_) {
-        strip_.setBrightness(map(state_.brightness, 0, 100, 0, 255));
-    }
+        activeBrightness_ = state_.brightness;
         forceImmediateTick_ = true;
     }
 }
@@ -296,9 +299,7 @@ void LedEngine::cancelPregamePreview() {
     if (!pregamePreviewActive_) return;
     pregamePreviewActive_ = false;
     if (!pregameActive_ && !alertActive_) {
-        if (!alertActive_) {
-        strip_.setBrightness(map(state_.brightness, 0, 100, 0, 255));
-    }
+        activeBrightness_ = state_.brightness;
         forceImmediateTick_ = true;
     }
 }
@@ -359,8 +360,7 @@ void LedEngine::tickPregame(uint32_t now) {
     }
     pregameLastTickMs_ = now;
 
-    uint8_t br = max<uint8_t>(state_.brightness, 55);
-    strip_.setBrightness(map(br, 0, 100, 0, 255));
+    activeBrightness_ = max<uint8_t>(state_.brightness, 55);
 
     float p = constrain(pregameProgress_, 0.0f, 1.0f);
 
@@ -445,13 +445,18 @@ void LedEngine::tickPregame(uint32_t now) {
 }
 
 void LedEngine::tickCelebration(uint32_t now) {
+    if (static_cast<int32_t>(now - alertStartMs_) < 0) {
+        return;
+    }
     if (static_cast<int32_t>(now - alertEndMs_) >= 0) {
         cancelCelebration();
         return;
     }
 
+    activeBrightness_ = alertBrightness_;
+
     if (static_cast<int32_t>(now - alertFlashEndMs_) < 0) {
-        // Phase 1: alternating stadium strobe (50% of pixels lit per burst to prevent 5V brownouts)
+        // Phase 1: alternating stadium strobe
         if (alertLastTickMs_ != 0 && (now - alertLastTickMs_) < alertFlashIntervalMs_) {
             return;
         }
@@ -468,6 +473,19 @@ void LedEngine::tickCelebration(uint32_t now) {
     }
 
     // Phase 2: Auburn celebration pattern
+    if (!alertPhase2Started_) {
+        alertPhase2Started_ = true;
+        alertSequence_ = 0;
+        alertLastTickMs_ = 0;
+        if (alertPattern_ == "twinkle") {
+            for (uint16_t i = 0; i < hw_.numPixels; ++i) {
+                setPixel(i, alertEnumerated_[i % alertEnumeratedCount_]);
+            }
+            strip_.show();
+            return;
+        }
+    }
+
     if (alertLastTickMs_ != 0 && (now - alertLastTickMs_) < alertPatternDelayMs_) {
         return;
     }
@@ -552,16 +570,21 @@ void LedEngine::incrementSequence() {
 uint32_t LedEngine::packColor(RGB c) const {
     if (isRgbw_) {
         uint8_t w = min(c.r, min(c.g, c.b));
-        return strip_.Color(c.r - w, c.g - w, c.b - w, w);
+        return packRawRgbw(c.r - w, c.g - w, c.b - w, w);
     }
-    return strip_.Color(c.r, c.g, c.b);
+    return packRawRgbw(c.r, c.g, c.b, 0);
 }
 
 uint32_t LedEngine::packRawRgbw(uint8_t r, uint8_t g, uint8_t b, uint8_t w) const {
+    uint16_t br = constrain(activeBrightness_, 0, 100);
+    uint8_t sr = static_cast<uint8_t>((static_cast<uint16_t>(r) * br) / 100U);
+    uint8_t sg = static_cast<uint8_t>((static_cast<uint16_t>(g) * br) / 100U);
+    uint8_t sb = static_cast<uint8_t>((static_cast<uint16_t>(b) * br) / 100U);
     if (isRgbw_) {
-        return strip_.Color(r, g, b, w);
+        uint8_t sw = static_cast<uint8_t>((static_cast<uint16_t>(w) * br) / 100U);
+        return strip_.Color(sr, sg, sb, sw);
     }
-    return strip_.Color(r, g, b);
+    return strip_.Color(sr, sg, sb);
 }
 
 void LedEngine::setPixel(uint16_t idx, RGB c) {
@@ -591,9 +614,7 @@ void LedEngine::loop() {
     if (testActive_) {
         if (static_cast<int32_t>(now - testEndMs_) >= 0) {
             testActive_ = false;
-            if (!alertActive_) {
-        strip_.setBrightness(map(state_.brightness, 0, 100, 0, 255));
-    }
+            activeBrightness_ = state_.brightness;
             forceImmediateTick_ = true;
         } else {
             return;
@@ -615,6 +636,7 @@ void LedEngine::loop() {
     }
     forceImmediateTick_ = false;
     lastTickMs_ = now;
+    activeBrightness_ = state_.brightness;
 
     if (state_.name == "off") {
         tickOff();

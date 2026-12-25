@@ -23,7 +23,7 @@
       "get": {
         "summary": "Set routine via query parameters (legacy)",
         "parameters": [
-          { "name": "name", "in": "path", "required": true, "schema": { "type": "string", "enum": ["off","solid","chase","fade","flicker","trails","twinkle","cycle","rainbow"] } },
+          { "name": "name", "in": "path", "required": true, "schema": { "type": "string", "enum": ["off","solid","chase","fade","flicker","trails","twinkle","vertical","horizontal","spin","spiral","cycle","rainbow","tree_rainbow"] } },
           { "name": "color", "in": "query", "description": "Repeatable. Theme name, color name, 6-char hex, or hue degrees.", "schema": { "type": "string" } },
           { "name": "brightness", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100 } },
           { "name": "delay", "in": "query", "schema": { "type": "integer", "minimum": 5, "maximum": 2000 } },
@@ -46,7 +46,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "name": { "type": "string", "enum": ["off","solid","chase","fade","flicker","trails","twinkle","cycle","rainbow"] },
+                  "name": { "type": "string", "enum": ["off","solid","chase","fade","flicker","trails","twinkle","vertical","horizontal","spin","spiral","cycle","rainbow","tree_rainbow"] },
                   "colors": { "type": "array", "description": "Array of [r,g,b] tuples or color/theme/hex strings" },
                   "brightness": { "type": "integer", "minimum": 1, "maximum": 100 },
                   "delay": { "type": "integer", "minimum": 5, "maximum": 2000 },
@@ -180,6 +180,28 @@
       "post": {
         "summary": "Run 6-second Red/Green/Blue/White channel order test",
         "responses": { "200": { "description": "Test started" } }
+      }
+    },
+    "/api/map": {
+      "get": {
+        "summary": "Get saved 3D LED coordinates",
+        "responses": { "200": { "description": "3D coordinates JSON" } }
+      },
+      "post": {
+        "summary": "Save 3D LED coordinates to flash",
+        "responses": { "200": { "description": "3D map saved" } }
+      }
+    },
+    "/api/map/pixel": {
+      "post": {
+        "summary": "Light a single LED for webcam calibration",
+        "responses": { "200": { "description": "Calibration pixel updated" } }
+      }
+    },
+    "/api/map/clear": {
+      "post": {
+        "summary": "Clear saved 3D LED map",
+        "responses": { "200": { "description": "3D map cleared" } }
       }
     },
     "/api/wifi/scan": {

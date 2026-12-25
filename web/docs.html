@@ -69,7 +69,7 @@ pre.resp.show{display:block}
     <div><strong>Base URL:</strong> <code id="baseUrl"></code> · <strong>CORS:</strong> Enabled (<code>*</code>) · <strong>Auth:</strong> None (LAN only)</div>
     <p>Click any endpoint below to inspect its parameters, copy a ready-to-run <code>curl</code> command, or test it live against your ESP32.</p>
     <div class="chips">
-      <span class="chip">Routines: off, solid, chase, fade, flicker, trails, twinkle, cycle, rainbow</span>
+      <span class="chip">Routines: off, solid, chase, fade, flicker, trails, twinkle, vertical, horizontal, spin, spiral, cycle, rainbow, tree_rainbow</span>
       <span class="chip">Themes: mardi_gras, rainbow, xmas, easter, rgb, auburn</span>
       <span class="chip">Colors: red, orange, yellow, green, blue, indigo, violet, white, black, #RRGGBB, 0-360°</span>
     </div>
@@ -101,7 +101,7 @@ const SECTIONS = [
         summary: 'Set routine & parameters (JSON)',
         desc: 'Updates the active LED routine and persists to NVS flash after 2 seconds. Colors can be RGB tuples ([229,96,0]) or strings (color names, theme names like "auburn", 6-char hex, or hue degrees).',
         params: [
-          ['name', 'string', 'off | solid | chase | fade | flicker | trails | twinkle | cycle | rainbow'],
+          ['name', 'string', 'off | solid | chase | fade | flicker | trails | twinkle | vertical | horizontal | spin | spiral | cycle | rainbow | tree_rainbow'],
           ['colors', 'array', 'Up to 16 colors: [r,g,b] or strings ("auburn", "red", "ff6600", "120")'],
           ['brightness', 'int', '1–100 (%)'],
           ['delay', 'int', '5–2000 (ms between animation ticks)'],
@@ -257,6 +257,42 @@ const SECTIONS = [
         path: '/api/test-order',
         summary: 'Run 6-second R-G-B-W channel order test',
         desc: 'Lights the first LEDs Red, Green, Blue, White for 6 seconds to verify RGB/RGBW channel order.',
+        params: []
+      },
+      {
+        method: 'GET',
+        path: '/api/map',
+        summary: 'Get saved 3D LED coordinates',
+        desc: 'Returns { has_map, count, num_pixels, points: [[x,y,z], ...] } where x,z are in -100..100 and y is 0..255 (bottom to top).',
+        params: []
+      },
+      {
+        method: 'POST',
+        path: '/api/map',
+        summary: 'Save 3D LED coordinates to flash',
+        desc: 'Persists normalized 3D coordinates for every LED into NVS flash and activates them immediately for vertical, spin, spiral, and tree_rainbow.',
+        params: [
+          ['points', 'array', 'Array of [x, y, z] triples (x,z: -100..100; y: 0..255)']
+        ],
+        body: { points: [[0, 0, 100], [50, 128, 50], [0, 255, 0]] }
+      },
+      {
+        method: 'POST',
+        path: '/api/map/pixel',
+        summary: 'Light a single LED for webcam calibration',
+        desc: 'Lights only one LED white (or index -1 for all off) for webcam 3D capture. Send { "exit": true } to resume normal routines.',
+        params: [
+          ['index', 'int', '0..(num_pixels-1), or -1 for dark baseline'],
+          ['brightness', 'int', '10–100 (default 85)'],
+          ['exit', 'bool', 'Set true to exit calibration mode']
+        ],
+        body: { index: 0, brightness: 85 }
+      },
+      {
+        method: 'POST',
+        path: '/api/map/clear',
+        summary: 'Clear saved 3D map',
+        desc: 'Removes saved 3D coordinates from flash (reverts 3D routines to the default cone).',
         params: []
       },
       {

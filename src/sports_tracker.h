@@ -53,6 +53,7 @@ public:
     void begin(const SportsConfig& cfg);
     void updateConfig(const SportsConfig& cfg);
     void requestImmediatePoll();
+    void setPaused(bool paused) { paused_ = paused; }
 
     // Called from Core 1 main loop() to apply score celebrations & optional game-day ambiance
     void loop(LedEngine& leds);
@@ -72,6 +73,7 @@ private:
     TrackedGame football_;
     PendingSportsEvent pendingEvent_;
     volatile bool forcePoll_ = false;
+    volatile bool paused_ = false;
 
     bool ambianceActive_ = false;
     RoutineState preAmbianceRoutine_;

@@ -38,6 +38,7 @@ private:
     void populateRoutineJson(JsonObject obj, const RoutineState& st);
 
     void handleRoot();
+    void handleMap();
     void handleDocs();
     void handleOpenApi();
     void handleStatus();
@@ -56,6 +57,10 @@ private:
     void handleAlertStop();
     void handleOtaUpload();
     void handleOtaComplete();
+    void handleMapGet();
+    void handleMapSave();
+    void handleMapClear();
+    void handleMapPixel();
     void handleCaptiveOrNotFound();
 
     void markRoutineDirty();

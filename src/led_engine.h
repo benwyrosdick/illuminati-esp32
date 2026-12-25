@@ -13,6 +13,12 @@ struct HardwareConfig {
     bool clockwise = DEFAULT_CLOCKWISE;
 };
 
+struct Pixel3D {
+    int8_t x;    // -100..+100 (left..right)
+    uint8_t y;   // 0..255 (bottom..top)
+    int8_t z;    // -100..+100 (front..back)
+};
+
 struct RoutineState {
     String name = "off";
     RGB colors[MAX_COLORS];
@@ -37,6 +43,18 @@ public:
 
     void startColorOrderTest(uint32_t durationMs = 6000);
     bool isTestActive() const { return testActive_; }
+
+    // 3D Tree Mapping & Webcam Calibration
+    void setMap3D(const Pixel3D* points, uint16_t count);
+    void clearMap3D();
+    bool hasMap3D() const { return hasMap3D_; }
+    uint16_t map3DCount() const { return map3DCount_; }
+    const Pixel3D* map3DPoints() const { return map3D_; }
+
+    // Light a single pixel (or index < 0 for all off) for webcam capture; auto-exits after 60s idle
+    void setCalibrationPixel(int index, uint8_t brightness = 85);
+    void exitCalibration();
+    bool isCalibrationActive() const { return calActive_; }
 
     // Temporary two-phase celebration/alert overlay:
     // Phase 1: rapid flash bursts for `flashMs`, Phase 2: pattern (`chase`/`trails`/`twinkle`) until `totalMs`,
@@ -124,6 +142,24 @@ private:
     uint32_t pregameLastStepMs_ = 0;
     int32_t pregameStep_ = 0;
 
+    // 3D spatial mapping (normalized cylindrical coords precomputed for fast rendering)
+    Pixel3D map3D_[MAX_PIXELS];
+    uint16_t map3DCount_ = 0;
+    bool hasMap3D_ = false;
+    float pxHeight_[MAX_PIXELS];  // 0.0 (bottom) .. 1.0 (top)
+    float pxAngle_[MAX_PIXELS];   // 0.0 .. 1.0 around vertical axis
+    float pxX_[MAX_PIXELS];       // 0.0 (left) .. 1.0 (right)
+
+    bool calActive_ = false;
+    uint32_t calExpireMs_ = 0;
+
+    int rmtPin_ = -1;
+    rmt_data_t* rmtBuf_ = nullptr;
+    size_t rmtBufCap_ = 0;
+
+    void initRmt(uint8_t pin);
+    void showStrip();
+    void recompute3DCoords();
     void tickCelebration(uint32_t now);
     void tickPregame(uint32_t now);
 
@@ -145,4 +181,9 @@ private:
     void tickRainbow();
     void tickTrails();
     void tickTwinkle();
+    void tickVertical();
+    void tickHorizontal();
+    void tickSpin();
+    void tickSpiral();
+    void tickTreeRainbow();
 };

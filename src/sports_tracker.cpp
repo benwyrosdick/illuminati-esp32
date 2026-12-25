@@ -149,7 +149,7 @@ void SportsTracker::taskLoop() {
     vTaskDelay(pdMS_TO_TICKS(3500));
 
     while (true) {
-        if (WiFi.status() == WL_CONNECTED) {
+        if (WiFi.status() == WL_CONNECTED && !paused_) {
             SportsConfig cfg = config();
             bool force = forcePoll_;
             if (force) forcePoll_ = false;

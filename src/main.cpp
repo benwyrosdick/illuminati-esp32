@@ -1,16 +1,21 @@
 #include <Arduino.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include "config.h"
 #include "led_engine.h"
 #include "storage.h"
 #include "wifi_manager.h"
 #include "sports_tracker.h"
 #include "web_server.h"
+#include "https_server.h"
 
 static Storage storage;
 static LedEngine ledEngine;
 static WifiManager wifiManager;
 static SportsTracker sportsTracker;
 static IlluminatiWebServer webServer(ledEngine, storage, wifiManager, sportsTracker);
+static SemaphoreHandle_t ledMutex = nullptr;
+static IlluminatiHttpsServer* httpsServer = nullptr;
 
 static bool resetBtnHeld = false;
 static uint32_t resetBtnPressedAt = 0;
@@ -45,6 +50,7 @@ void setup() {
     Serial.println("========================================");
 
     pinMode(RESET_BUTTON_PIN, INPUT_PULLUP);
+    ledMutex = xSemaphoreCreateMutex();
 
     HardwareConfig hw;
     RoutineState routine;
@@ -70,19 +76,39 @@ void setup() {
                   sportsCfg.livePollSec);
 
     ledEngine.begin(hw, routine);
+
+    static Pixel3D savedMap[MAX_PIXELS];
+    uint16_t mapCount = storage.loadMap3D(savedMap, MAX_PIXELS);
+    if (mapCount > 0) {
+        ledEngine.setMap3D(savedMap, mapCount);
+        Serial.printf("[LED] Loaded 3D map (%u pixels)\n", mapCount);
+    }
+
     wifiManager.begin(net);
     sportsTracker.begin(sportsCfg);
     webServer.begin();
+
+    httpsServer = new IlluminatiHttpsServer(ledEngine, storage, wifiManager, sportsTracker, ledMutex);
+    httpsServer->begin();
 }
 
 void loop() {
     wifiManager.loop();
-    webServer.loop();
-    sportsTracker.loop(ledEngine);
-    ledEngine.loop();
-    pollResetButton();
 
-    if (webServer.consumeRoutineDirty()) {
-        storage.saveRoutine(ledEngine.state());
+    if (xSemaphoreTake(ledMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
+        webServer.loop();
+        sportsTracker.loop(ledEngine);
+        ledEngine.loop();
+
+        if (!ledEngine.isCalibrationActive()) {
+            sportsTracker.setPaused(false);
+        }
+
+        if (webServer.consumeRoutineDirty()) {
+            storage.saveRoutine(ledEngine.state());
+        }
+        xSemaphoreGive(ledMutex);
     }
+
+    pollResetButton();
 }

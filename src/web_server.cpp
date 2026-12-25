@@ -1,5 +1,6 @@
 #include "web_server.h"
 #include "web_ui.h"
+#include "map_ui.h"
 #include "api_docs.h"
 #include <uri/UriBraces.h>
 #include <WiFi.h>
@@ -34,6 +35,7 @@ IlluminatiWebServer::IlluminatiWebServer(LedEngine& leds, Storage& storage, Wifi
 
 void IlluminatiWebServer::begin() {
     server_.on("/", HTTP_GET, [this]() { handleRoot(); });
+    server_.on("/map", HTTP_GET, [this]() { handleMap(); });
     server_.on("/favicon.ico", HTTP_GET, [this]() { server_.send(204); });
     server_.on("/docs", HTTP_GET, [this]() { handleDocs(); });
     server_.on("/api", HTTP_GET, [this]() { handleDocs(); });
@@ -56,6 +58,10 @@ void IlluminatiWebServer::begin() {
     server_.on("/api/sports/test", HTTP_POST, [this]() { handleSportsTest(); });
     server_.on("/api/alert", HTTP_POST, [this]() { handleAlertTrigger(); });
     server_.on("/api/alert/stop", HTTP_POST, [this]() { handleAlertStop(); });
+    server_.on("/api/map", HTTP_GET, [this]() { handleMapGet(); });
+    server_.on("/api/map", HTTP_POST, [this]() { handleMapSave(); });
+    server_.on("/api/map/clear", HTTP_POST, [this]() { handleMapClear(); });
+    server_.on("/api/map/pixel", HTTP_POST, [this]() { handleMapPixel(); });
     server_.on(
         "/api/ota",
         HTTP_POST,
@@ -63,7 +69,7 @@ void IlluminatiWebServer::begin() {
         [this]() { handleOtaUpload(); }
     );
 
-    // CORS preflight support for any external frontend (like original illuminati-web)
+    // CORS preflight support for any external frontend (like original illuminati-web or localhost map studio)
     server_.on("/api/routine", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
     server_.on("/api/settings", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
     server_.on("/api/test-order", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
@@ -74,6 +80,9 @@ void IlluminatiWebServer::begin() {
     server_.on("/api/sports/test", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
     server_.on("/api/alert", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
     server_.on("/api/alert/stop", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
+    server_.on("/api/map", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
+    server_.on("/api/map/clear", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
+    server_.on("/api/map/pixel", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
     server_.on("/api/ota", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
 
     // Captive portal probe paths
@@ -155,6 +164,13 @@ void IlluminatiWebServer::handleRoot() {
                    reinterpret_cast<const char*>(WEB_UI_HTML_GZ), WEB_UI_HTML_GZ_LEN);
 }
 
+void IlluminatiWebServer::handleMap() {
+    server_.sendHeader("Cache-Control", "no-cache");
+    server_.sendHeader("Content-Encoding", "gzip");
+    server_.send_P(200, "text/html; charset=utf-8",
+                   reinterpret_cast<const char*>(MAP_UI_HTML_GZ), MAP_UI_HTML_GZ_LEN);
+}
+
 void IlluminatiWebServer::handleDocs() {
     server_.sendHeader("Cache-Control", "no-cache");
     server_.sendHeader("Content-Encoding", "gzip");
@@ -206,6 +222,8 @@ void IlluminatiWebServer::handleStatus() {
     hwObj["is_rgbw"] = leds_.isRgbw();
     hwObj["top_light"] = hw.topLight;
     hwObj["clockwise"] = hw.clockwise;
+    hwObj["has_map"] = leds_.hasMap3D();
+    hwObj["map_count"] = leds_.map3DCount();
 
     const NetworkConfig& net = wifi_.config();
     JsonObject netObj = doc["network"].to<JsonObject>();
@@ -716,6 +734,102 @@ void IlluminatiWebServer::handleOtaComplete() {
         res["error"] = otaError_.length() > 0 ? otaError_ : String(Update.errorString());
         sendJson(500, res);
     }
+}
+
+void IlluminatiWebServer::handleMapGet() {
+    JsonDocument doc;
+    doc["has_map"] = leds_.hasMap3D();
+    doc["count"] = leds_.map3DCount();
+    doc["num_pixels"] = leds_.hardware().numPixels;
+    JsonArray pts = doc["points"].to<JsonArray>();
+    const Pixel3D* p = leds_.map3DPoints();
+    for (uint16_t i = 0; i < leds_.map3DCount(); ++i) {
+        JsonArray row = pts.add<JsonArray>();
+        row.add(p[i].x);
+        row.add(p[i].y);
+        row.add(p[i].z);
+    }
+    sendJson(200, doc);
+}
+
+void IlluminatiWebServer::handleMapSave() {
+    JsonDocument req;
+    DeserializationError err = deserializeJson(req, server_.arg("plain"));
+    if (err || !req["points"].is<JsonArray>()) {
+        JsonDocument res;
+        res["error"] = "Expected JSON {\"points\": [[x,y,z], ...]}";
+        sendJson(400, res);
+        return;
+    }
+
+    JsonArray arr = req["points"].as<JsonArray>();
+    static Pixel3D parsed[MAX_PIXELS];
+    uint16_t count = 0;
+    for (JsonVariant v : arr) {
+        if (count >= MAX_PIXELS) break;
+        if (!v.is<JsonArray>()) continue;
+        JsonArray row = v.as<JsonArray>();
+        if (row.size() < 3) continue;
+        parsed[count].x = static_cast<int8_t>(constrain(row[0].as<int>(), -100, 100));
+        parsed[count].y = static_cast<uint8_t>(constrain(row[1].as<int>(), 0, 255));
+        parsed[count].z = static_cast<int8_t>(constrain(row[2].as<int>(), -100, 100));
+        count++;
+    }
+
+    if (count == 0) {
+        JsonDocument res;
+        res["error"] = "No valid 3D points";
+        sendJson(400, res);
+        return;
+    }
+
+    storage_.saveMap3D(parsed, count);
+    leds_.exitCalibration();
+    leds_.setMap3D(parsed, count);
+    Serial.printf("[Map3D] Saved %u 3D pixel coordinates to flash\n", count);
+
+    JsonDocument res;
+    res["ok"] = true;
+    res["count"] = count;
+    sendJson(200, res);
+}
+
+void IlluminatiWebServer::handleMapClear() {
+    storage_.clearMap3D();
+    leds_.clearMap3D();
+    JsonDocument res;
+    res["ok"] = true;
+    sendJson(200, res);
+}
+
+void IlluminatiWebServer::handleMapPixel() {
+    JsonDocument req;
+    DeserializationError err = deserializeJson(req, server_.arg("plain"));
+    if (err) {
+        JsonDocument res;
+        res["error"] = "Invalid JSON";
+        sendJson(400, res);
+        return;
+    }
+
+    if (req["exit"] | false) {
+        leds_.exitCalibration();
+        JsonDocument res;
+        res["ok"] = true;
+        res["active"] = false;
+        sendJson(200, res);
+        return;
+    }
+
+    int index = req["index"] | -1;
+    uint8_t brightness = constrain(req["brightness"] | 85, 10, 100);
+    leds_.setCalibrationPixel(index, brightness);
+
+    JsonDocument res;
+    res["ok"] = true;
+    res["index"] = index;
+    res["active"] = true;
+    sendJson(200, res);
 }
 
 void IlluminatiWebServer::handleCaptiveOrNotFound() {

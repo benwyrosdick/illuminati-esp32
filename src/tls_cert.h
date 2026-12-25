@@ -1,0 +1,25 @@
+#pragma once
+#include <Arduino.h>
+
+// Self-signed ECDSA P-256 certificate for local HTTPS (illuminati.local)
+static const char SERVER_CERT_PEM[] = R"pem(-----BEGIN CERTIFICATE-----
+MIIBnDCCAUKgAwIBAgIUeQrWZL22HvJOdd5EciLz2733Oz0wCgYIKoZIzj0EAwIw
+GzEZMBcGA1UEAwwQaWxsdW1pbmF0aS5sb2NhbDAeFw0yNjEyMjUwMTA2NTVaFw0z
+NjEyMjIwMTA2NTVaMBsxGTAXBgNVBAMMEGlsbHVtaW5hdGkubG9jYWwwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAAT5aOYCuEEHkIIovsZpuVGWJlFlTROnYMBWGgCi
+h+pyB0szExUxYlMMCEMWt1C11rhiqtjM6IP1vcg5UDJXvmGGo2QwYjAJBgNVHRME
+AjAAMAsGA1UdDwQEAwIFoDATBgNVHSUEDDAKBggrBgEFBQcDATAzBgNVHREELDAq
+ghBpbGx1bWluYXRpLmxvY2FsggppbGx1bWluYXRphwTAqAQBhwQKAABBMAoGCCqG
+SM49BAMCA0gAMEUCIDeaqV8saQGzOG/rM1vzBWpcjMKzagroxmOngnn0Ne1DAiEA
+hCMFAQ4HhHk2JIvgl+2abvnoUTUlCvZQAC2Lj9/hUHs=
+-----END CERTIFICATE-----
+)pem";
+static const size_t SERVER_CERT_PEM_LEN = sizeof(SERVER_CERT_PEM);
+
+static const char SERVER_KEY_PEM[] = R"pem(-----BEGIN EC PRIVATE KEY-----
+MHcCAQEEIPtSmQ1kQjNDWl9q29idntoQKpj6SYzMUPnDqdwYfFE7oAoGCCqGSM49
+AwEHoUQDQgAE+WjmArhBB5CCKL7GablRliZRZU0Tp2DAVhoAoofqcgdLMxMVMWJT
+DAhDFrdQtda4YqrYzOiD9b3IOVAyV75hhg==
+-----END EC PRIVATE KEY-----
+)pem";
+static const size_t SERVER_KEY_PEM_LEN = sizeof(SERVER_KEY_PEM);

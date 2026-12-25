@@ -71,8 +71,10 @@ void WifiManager::startNetworkServices() {
     MDNS.end();
     if (MDNS.begin(cfg_.hostname.c_str())) {
         MDNS.addService("http", "tcp", 80);
+        MDNS.addService("https", "tcp", 443);
         MDNS.enableArduino(3232, false);
-        Serial.printf("[mDNS] Reachable at http://%s.local\n", cfg_.hostname.c_str());
+        Serial.printf("[mDNS] Reachable at http://%s.local and https://%s.local\n",
+                      cfg_.hostname.c_str(), cfg_.hostname.c_str());
     } else {
         Serial.println("[mDNS] Failed to start mDNS responder");
     }

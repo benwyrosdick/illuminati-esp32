@@ -131,10 +131,12 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
     <div class="card">
       <div class="card-head">
         <h2>Routine</h2>
-        <span class="hint" id="clockReadout"></span>
+        <button class="btn sm" onclick="openMap3D()">🎄 3D Map</button>
       </div>
       <div class="rgroup-label">Color Routines <span class="rgroup-sub">· uses Active Colors</span></div>
       <div class="routines" id="colorRoutinesGrid"></div>
+      <div class="rgroup-label">3D Tree Routines <span class="rgroup-sub" id="map3dHint">· uses 3D Map &amp; Active Colors</span></div>
+      <div class="routines" id="treeRoutinesGrid"></div>
       <div class="rgroup-label">Auto Spectrum &amp; Off <span class="rgroup-sub">· ignores Active Colors</span></div>
       <div class="routines" id="autoRoutinesGrid"></div>
     </div>
@@ -372,6 +374,7 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
       <div class="actions">
         <button class="btn primary" onclick="saveSettings()">Save Hardware Settings</button>
         <button class="btn" onclick="testColorOrder()">Test Color Order (R-G-B-W)</button>
+        <button class="btn" onclick="openMap3D()">🎄 3D Mapping Studio (HTTPS)</button>
       </div>
       <p class="hint" style="margin:10px 0 0">Tip: Click <strong>Test Color Order</strong> to light the first 4 LEDs as Red, Green, Blue, White for 6 seconds so you can verify RGB vs. RGBW and channel order.</p>
     </div>
@@ -474,19 +477,30 @@ let updateTimer = null;
 let pushSeq = 0;
 
 const COLOR_ROUTINES = ['solid','chase','fade','flicker','trails','twinkle'];
-const AUTO_ROUTINES  = ['rainbow','cycle','off'];
+const TREE_ROUTINES  = ['vertical','horizontal','spin','spiral'];
+const AUTO_ROUTINES  = ['rainbow','tree_rainbow','cycle','off'];
+const USES_ACTIVE_COLORS = [...COLOR_ROUTINES, ...TREE_ROUTINES];
 
 const ROUTINE_PARAMS = {
-  off:      [],
-  solid:    ['length','spacing','surround_spacing'],
-  chase:    ['delay','length','spacing','surround_spacing','reverse'],
-  cycle:    ['delay','reverse'],
-  fade:     ['delay','length','reverse'],
-  flicker:  ['delay','spread'],
-  rainbow:  ['delay','reverse'],
-  trails:   ['delay','length','reverse'],
-  twinkle:  ['delay','length','spacing','surround_spacing']
+  off:          [],
+  solid:        ['length','spacing','surround_spacing'],
+  chase:        ['delay','length','spacing','surround_spacing','reverse'],
+  cycle:        ['delay','reverse'],
+  fade:         ['delay','length','reverse'],
+  flicker:      ['delay','spread'],
+  rainbow:      ['delay','reverse'],
+  tree_rainbow: ['delay','length','reverse'],
+  trails:       ['delay','length','reverse'],
+  twinkle:      ['delay','length','spacing','surround_spacing'],
+  vertical:     ['delay','length','reverse'],
+  horizontal:   ['delay','length','reverse'],
+  spin:         ['delay','length','reverse'],
+  spiral:       ['delay','length','reverse']
 };
+
+function openMap3D(){
+  location.href = 'https://' + location.hostname + '/map';
+}
 
 function toast(msg){
   const el = document.getElementById('toast');
@@ -549,7 +563,8 @@ function renderAll(){
     pwr.className = 'pwr-btn on';
   }
 
-  document.getElementById('clockReadout').textContent = net.local_time ? `Time: ${net.local_time}` : '';
+  const cr = document.getElementById('clockReadout');
+  if(cr) cr.textContent = net.local_time ? `Time: ${net.local_time}` : '';
 
   // Preview bar & status dot
   const bar = document.getElementById('previewBar');
@@ -558,7 +573,7 @@ function renderAll(){
     bar.style.background = '#1d2433';
     dot.style.background = '#556078';
     dot.style.boxShadow = 'none';
-  }else if(r.name === 'rainbow' || r.name === 'cycle'){
+  }else if(r.name === 'rainbow' || r.name === 'cycle' || r.name === 'tree_rainbow'){
     bar.style.background = 'linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)';
     dot.style.background = '#6c8cff';
     dot.style.boxShadow = '0 0 12px #6c8cff';
@@ -571,7 +586,7 @@ function renderAll(){
     bar.style.background = '#1d2433';
   }
 
-  // Routines grids (Color Routines vs Auto Spectrum & Off)
+  // Routines grids (Color Routines vs 3D Tree vs Auto Spectrum & Off)
   const avail = new Set(state.routines || []);
   const fillRoutineGrid = (elId, list) => {
     const g = document.getElementById(elId);
@@ -579,19 +594,27 @@ function renderAll(){
     list.filter(name => avail.has(name)).forEach(name => {
       const b = document.createElement('button');
       b.className = 'rbtn' + (name === r.name ? ' active' : '');
-      b.textContent = name;
+      b.textContent = name.replace('_', ' ');
       b.onclick = () => selectRoutine(name);
       g.appendChild(b);
     });
   };
   fillRoutineGrid('colorRoutinesGrid', COLOR_ROUTINES);
+  fillRoutineGrid('treeRoutinesGrid', TREE_ROUTINES);
   fillRoutineGrid('autoRoutinesGrid', AUTO_ROUTINES);
 
-  const usesColors = COLOR_ROUTINES.includes(r.name);
+  const mHint = document.getElementById('map3dHint');
+  if(mHint){
+    mHint.textContent = hw.has_map
+      ? `· ${hw.map_count} LEDs mapped · uses Active Colors`
+      : '· default cone (open 3D Map to calibrate)';
+  }
+
+  const usesColors = USES_ACTIVE_COLORS.includes(r.name);
   document.getElementById('colorsCard').classList.toggle('muted-colors', !usesColors);
   const usageBadge = document.getElementById('colorUsageBadge');
   if(!usesColors){
-    usageBadge.textContent = `Not used by ${r.name}`;
+    usageBadge.textContent = `Not used by ${r.name.replace('_',' ')}`;
     usageBadge.classList.remove('hidden');
   }else{
     usageBadge.classList.add('hidden');
@@ -613,8 +636,8 @@ function renderAll(){
     ac.appendChild(d);
   });
   const hint = document.getElementById('colorHint');
-  if(r.name === 'rainbow' || r.name === 'cycle'){
-    hint.textContent = `${r.name} generates its own full spectrum — Active Colors aren't used until you pick a Color Routine above.`;
+  if(r.name === 'rainbow' || r.name === 'cycle' || r.name === 'tree_rainbow'){
+    hint.textContent = `${r.name.replace('_',' ')} generates its own full spectrum — Active Colors aren't used until you pick a Color or 3D Tree routine above.`;
   }else if(r.name === 'off'){
     hint.textContent = 'Lights are off — tap any color below to switch to Solid.';
   }else if(!a.colors || a.colors.length === 0){

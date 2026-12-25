@@ -158,3 +158,42 @@ void Storage::saveSports(const SportsConfig& cfg) {
     prefs.putUShort("sp_poll", cfg.livePollSec);
     prefs.end();
 }
+
+uint16_t Storage::loadMap3D(Pixel3D* outPoints, uint16_t maxPoints) {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NS, true)) {
+        return 0;
+    }
+    size_t len = prefs.getBytesLength("map3d");
+    if (len == 0 || (len % sizeof(Pixel3D)) != 0) {
+        prefs.end();
+        return 0;
+    }
+    uint16_t count = static_cast<uint16_t>(len / sizeof(Pixel3D));
+    if (count > maxPoints) count = maxPoints;
+    size_t readBytes = prefs.getBytes("map3d", outPoints, count * sizeof(Pixel3D));
+    prefs.end();
+    return static_cast<uint16_t>(readBytes / sizeof(Pixel3D));
+}
+
+void Storage::saveMap3D(const Pixel3D* points, uint16_t count) {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NS, false)) {
+        return;
+    }
+    if (count == 0) {
+        prefs.remove("map3d");
+    } else {
+        prefs.putBytes("map3d", points, count * sizeof(Pixel3D));
+    }
+    prefs.end();
+}
+
+void Storage::clearMap3D() {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NS, false)) {
+        return;
+    }
+    prefs.remove("map3d");
+    prefs.end();
+}

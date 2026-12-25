@@ -25,4 +25,8 @@ public:
 
     void loadSports(SportsConfig& cfg);
     void saveSports(const SportsConfig& cfg);
+
+    uint16_t loadMap3D(Pixel3D* outPoints, uint16_t maxPoints);
+    void saveMap3D(const Pixel3D* points, uint16_t count);
+    void clearMap3D();
 };

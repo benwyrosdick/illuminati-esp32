@@ -39,8 +39,13 @@ const char* ROUTINE_NAMES[] = {
     "flicker",
     "trails",
     "twinkle",
+    "vertical",
+    "horizontal",
+    "spin",
+    "spiral",
     "cycle",
     "rainbow",
+    "tree_rainbow",
 };
 const size_t ROUTINE_NAMES_COUNT = sizeof(ROUTINE_NAMES) / sizeof(ROUTINE_NAMES[0]);
 

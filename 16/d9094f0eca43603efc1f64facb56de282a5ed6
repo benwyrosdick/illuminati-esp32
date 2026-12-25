@@ -1,0 +1,16 @@
+src/https_server.cpp
+  h_4d9554034adb05 26,57-67,467-729
+src/https_server.h
+  h_4d9554034adb05 45-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "16d9094f0eca43603efc1f64facb56de282a5ed6",
+  "prompts": {},
+  "humans": {
+    "h_4d9554034adb05": {
+      "author": "Ben Wyrosdick <ben.wyrosdick@gmail.com>"
+    }
+  }
+}

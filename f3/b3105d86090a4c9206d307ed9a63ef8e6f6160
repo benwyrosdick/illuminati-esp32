@@ -1,0 +1,16 @@
+.github/workflows/release.yml
+  h_4d9554034adb05 1-119
+.gitignore
+  h_4d9554034adb05 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f3b3105d86090a4c9206d307ed9a63ef8e6f6160",
+  "prompts": {},
+  "humans": {
+    "h_4d9554034adb05": {
+      "author": "Ben Wyrosdick <ben.wyrosdick@gmail.com>"
+    }
+  }
+}

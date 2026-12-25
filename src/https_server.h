@@ -42,4 +42,14 @@ private:
     static esp_err_t onMapSave(httpd_req_t* req);
     static esp_err_t onMapClear(httpd_req_t* req);
     static esp_err_t onMapPixel(httpd_req_t* req);
+    static esp_err_t onSportsUpdate(httpd_req_t* req);
+    static esp_err_t onSportsRefresh(httpd_req_t* req);
+    static esp_err_t onSportsTest(httpd_req_t* req);
+    static esp_err_t onAlertTrigger(httpd_req_t* req);
+    static esp_err_t onAlertStop(httpd_req_t* req);
+    static esp_err_t onSettingsSave(httpd_req_t* req);
+    static esp_err_t onTestOrder(httpd_req_t* req);
+    static esp_err_t onWifiScan(httpd_req_t* req);
+    static esp_err_t onWifiSave(httpd_req_t* req);
+    static esp_err_t onWifiReset(httpd_req_t* req);
 };

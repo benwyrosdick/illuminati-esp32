@@ -23,7 +23,7 @@ bool IlluminatiHttpsServer::begin() {
     conf.port_secure = 443;
     conf.httpd.max_open_sockets = 2;  // Keep TLS heap usage safe alongside ESPN client
     conf.httpd.lru_purge_enable = true;
-    conf.httpd.max_uri_handlers = 14;
+    conf.httpd.max_uri_handlers = 24;
     conf.httpd.stack_size = 10240;
     conf.httpd.core_id = 0;
 
@@ -54,6 +54,17 @@ bool IlluminatiHttpsServer::begin() {
     reg("/api/map", HTTP_POST, onMapSave);
     reg("/api/map/clear", HTTP_POST, onMapClear);
     reg("/api/map/pixel", HTTP_POST, onMapPixel);
+    reg("/api/sports", HTTP_POST, onSportsUpdate);
+    reg("/api/sports/refresh", HTTP_POST, onSportsRefresh);
+    reg("/api/sports/test", HTTP_POST, onSportsTest);
+    reg("/api/alert", HTTP_POST, onAlertTrigger);
+    reg("/api/alert/stop", HTTP_POST, onAlertStop);
+    reg("/api/settings", HTTP_GET, onStatus);
+    reg("/api/settings", HTTP_POST, onSettingsSave);
+    reg("/api/test-order", HTTP_POST, onTestOrder);
+    reg("/api/wifi/scan", HTTP_GET, onWifiScan);
+    reg("/api/wifi", HTTP_POST, onWifiSave);
+    reg("/api/wifi/reset", HTTP_POST, onWifiReset);
 
     Serial.println("[HTTPS] Secure server listening on port 443 (self-signed ECDSA P-256)");
     return true;
@@ -452,4 +463,267 @@ esp_err_t IlluminatiHttpsServer::onMapPixel(httpd_req_t* req) {
     String out;
     serializeJson(res, out);
     return sendJson(req, "200 OK", out);
+}
+
+static bool isSafeLedPinHttps(uint8_t pin) {
+    static const uint8_t SAFE_PINS[] = {4, 5, 13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33};
+    for (uint8_t p : SAFE_PINS) {
+        if (p == pin) return true;
+    }
+    return false;
+}
+
+esp_err_t IlluminatiHttpsServer::onSportsUpdate(httpd_req_t* req) {
+    auto* self = static_cast<IlluminatiHttpsServer*>(req->user_ctx);
+    String body;
+    if (readBody(req, body, 2048) != ESP_OK) return sendJson(req, "400 Bad Request", "{\"error\":\"Read failed\"}");
+    JsonDocument jreq;
+    if (deserializeJson(jreq, body)) return sendJson(req, "400 Bad Request", "{\"error\":\"Invalid JSON\"}");
+
+    SportsConfig cfg = self->sports_.config();
+    if (jreq["basketball_enabled"].is<bool>()) cfg.basketballEnabled = jreq["basketball_enabled"].as<bool>();
+    if (jreq["football_enabled"].is<bool>())   cfg.footballEnabled   = jreq["football_enabled"].as<bool>();
+    if (jreq["game_ambiance"].is<bool>())      cfg.gameAmbiance      = jreq["game_ambiance"].as<bool>();
+    if (jreq["pregame_enabled"].is<bool>())    cfg.pregameEnabled    = jreq["pregame_enabled"].as<bool>();
+    if (jreq["pregame_minutes"].is<int>())     cfg.pregameMinutes    = constrain(jreq["pregame_minutes"].as<int>(), 5, 60);
+    if (jreq["live_poll_sec"].is<int>())       cfg.livePollSec       = constrain(jreq["live_poll_sec"].as<int>(), 5, 60);
+
+    if (xSemaphoreTake(self->ledMutex_, pdMS_TO_TICKS(250)) == pdTRUE) {
+        self->storage_.saveSports(cfg);
+        xSemaphoreGive(self->ledMutex_);
+    }
+    self->sports_.updateConfig(cfg);
+    return sendJson(req, "200 OK", "{\"ok\":true}");
+}
+
+esp_err_t IlluminatiHttpsServer::onSportsRefresh(httpd_req_t* req) {
+    auto* self = static_cast<IlluminatiHttpsServer*>(req->user_ctx);
+    self->sports_.requestImmediatePoll();
+    return sendJson(req, "200 OK", "{\"ok\":true}");
+}
+
+esp_err_t IlluminatiHttpsServer::onSportsTest(httpd_req_t* req) {
+    auto* self = static_cast<IlluminatiHttpsServer*>(req->user_ctx);
+    String body;
+    readBody(req, body, 1024);
+    String preset;
+    JsonDocument jreq;
+    if (body.length() > 0 && !deserializeJson(jreq, body)) {
+        preset = jreq["preset"] | "";
+    }
+
+    bool ok = false;
+    String label;
+    if (xSemaphoreTake(self->ledMutex_, pdMS_TO_TICKS(250)) == pdTRUE) {
+        ok = SportsTracker::triggerTestCelebration(self->leds_, preset);
+        if (ok) {
+            label = self->leds_.isPregamePreview() ? "4-Stage Pre-Game Preview (20s)" : self->leds_.activeCelebrationLabel();
+        }
+        xSemaphoreGive(self->ledMutex_);
+    }
+
+    if (!ok) {
+        return sendJson(req, "400 Bad Request",
+                        "{\"error\":\"Unknown preset (use mbb_1, mbb_2, mbb_3, cfb_1, cfb_2, cfb_3, cfb_td, win, pregame)\"}");
+    }
+
+    JsonDocument res;
+    res["ok"] = true;
+    res["label"] = label;
+    String out;
+    serializeJson(res, out);
+    return sendJson(req, "200 OK", out);
+}
+
+esp_err_t IlluminatiHttpsServer::onAlertTrigger(httpd_req_t* req) {
+    auto* self = static_cast<IlluminatiHttpsServer*>(req->user_ctx);
+    String body;
+    if (readBody(req, body, 2048) != ESP_OK) return sendJson(req, "400 Bad Request", "{\"error\":\"Read failed\"}");
+    JsonDocument jreq;
+    if (deserializeJson(jreq, body)) return sendJson(req, "400 Bad Request", "{\"error\":\"Invalid JSON\"}");
+
+    String label   = jreq["label"] | "Alert!";
+    String pattern = jreq["pattern"] | "chase";
+    uint32_t flashMs    = constrain(jreq["flash_ms"] | 1500, 0, 10000);
+    uint16_t flashInt   = constrain(jreq["flash_interval_ms"] | 120, 40, 1000);
+    uint32_t durationMs = constrain(jreq["duration_ms"] | 10000, 1000, 60000);
+    uint16_t delayMs    = constrain(jreq["delay"] | 75, 15, 500);
+    uint8_t brightness  = constrain(jreq["brightness"] | 80, 10, 100);
+
+    RGB cols[MAX_COLORS];
+    uint8_t colCount = 0;
+    if (jreq["colors"].is<JsonArray>()) {
+        for (JsonVariant v : jreq["colors"].as<JsonArray>()) {
+            if (colCount >= MAX_COLORS) break;
+            if (v.is<JsonArray>()) {
+                JsonArray a = v.as<JsonArray>();
+                if (a.size() >= 3) {
+                    cols[colCount++] = {
+                        static_cast<uint8_t>(constrain(a[0].as<int>(), 0, 255)),
+                        static_cast<uint8_t>(constrain(a[1].as<int>(), 0, 255)),
+                        static_cast<uint8_t>(constrain(a[2].as<int>(), 0, 255))
+                    };
+                }
+            } else if (v.is<const char*>()) {
+                colCount += decodeColorToken(String(v.as<const char*>()), &cols[colCount], MAX_COLORS - colCount);
+            }
+        }
+    }
+
+    String activeLbl;
+    if (xSemaphoreTake(self->ledMutex_, pdMS_TO_TICKS(250)) == pdTRUE) {
+        self->leds_.triggerCelebration(label, pattern, cols, colCount, flashMs, flashInt, durationMs, delayMs, 4, 2, brightness);
+        activeLbl = self->leds_.activeCelebrationLabel();
+        xSemaphoreGive(self->ledMutex_);
+    }
+
+    JsonDocument res;
+    res["ok"] = true;
+    res["label"] = activeLbl;
+    String out;
+    serializeJson(res, out);
+    return sendJson(req, "200 OK", out);
+}
+
+esp_err_t IlluminatiHttpsServer::onAlertStop(httpd_req_t* req) {
+    auto* self = static_cast<IlluminatiHttpsServer*>(req->user_ctx);
+    if (xSemaphoreTake(self->ledMutex_, pdMS_TO_TICKS(250)) == pdTRUE) {
+        self->leds_.cancelCelebration();
+        xSemaphoreGive(self->ledMutex_);
+    }
+    return sendJson(req, "200 OK", "{\"ok\":true}");
+}
+
+esp_err_t IlluminatiHttpsServer::onSettingsSave(httpd_req_t* req) {
+    auto* self = static_cast<IlluminatiHttpsServer*>(req->user_ctx);
+    String body;
+    if (readBody(req, body, 2048) != ESP_OK) return sendJson(req, "400 Bad Request", "{\"error\":\"Read failed\"}");
+    JsonDocument jreq;
+    if (deserializeJson(jreq, body)) return sendJson(req, "400 Bad Request", "{\"error\":\"Invalid JSON\"}");
+
+    if (xSemaphoreTake(self->ledMutex_, pdMS_TO_TICKS(500)) == pdTRUE) {
+        HardwareConfig hw = self->leds_.hardware();
+        bool hwChanged = false;
+        if (jreq["num_pixels"].is<int>()) {
+            uint16_t n = constrain(jreq["num_pixels"].as<int>(), 1, MAX_PIXELS);
+            if (n != hw.numPixels) { hw.numPixels = n; hwChanged = true; }
+        }
+        if (jreq["data_pin"].is<int>()) {
+            uint8_t p = static_cast<uint8_t>(jreq["data_pin"].as<int>());
+            if (isSafeLedPinHttps(p) && p != hw.dataPin) { hw.dataPin = p; hwChanged = true; }
+        }
+        if (jreq["pixel_order"].is<const char*>()) {
+            String ord = LedEngine::normalizePixelOrder(String(jreq["pixel_order"].as<const char*>()));
+            if (ord != hw.pixelOrder) { hw.pixelOrder = ord; hwChanged = true; }
+        }
+        if (jreq["top_light"].is<int>()) {
+            uint16_t t = constrain(jreq["top_light"].as<int>(), 0, max<int>(0, hw.numPixels - 1));
+            if (t != hw.topLight) { hw.topLight = t; hwChanged = true; }
+        }
+        if (jreq["clockwise"].is<bool>()) {
+            bool cw = jreq["clockwise"].as<bool>();
+            if (cw != hw.clockwise) { hw.clockwise = cw; hwChanged = true; }
+        }
+        if (hwChanged) {
+            self->storage_.saveHardware(hw);
+            self->leds_.applyHardware(hw);
+        }
+
+        NetworkConfig net = self->wifi_.config();
+        bool netChanged = false;
+        if (jreq["hostname"].is<const char*>()) {
+            String host = String(jreq["hostname"].as<const char*>());
+            host.trim(); host.toLowerCase();
+            if (host.length() > 0 && host != net.hostname) { net.hostname = host; netChanged = true; }
+        }
+        if (jreq["tz"].is<const char*>()) {
+            String tz = String(jreq["tz"].as<const char*>());
+            tz.trim();
+            if (tz.length() > 0 && tz != net.tz) { net.tz = tz; netChanged = true; }
+        }
+        if (netChanged) {
+            self->storage_.saveNetwork(net);
+            self->wifi_.updateConfig(net, false);
+        }
+        xSemaphoreGive(self->ledMutex_);
+    }
+
+    return sendJson(req, "200 OK", "{\"ok\":true}");
+}
+
+esp_err_t IlluminatiHttpsServer::onTestOrder(httpd_req_t* req) {
+    auto* self = static_cast<IlluminatiHttpsServer*>(req->user_ctx);
+    if (xSemaphoreTake(self->ledMutex_, pdMS_TO_TICKS(250)) == pdTRUE) {
+        self->leds_.startColorOrderTest(6000);
+        xSemaphoreGive(self->ledMutex_);
+    }
+    return sendJson(req, "200 OK", "{\"ok\":true}");
+}
+
+esp_err_t IlluminatiHttpsServer::onWifiScan(httpd_req_t* req) {
+    int n = WiFi.scanNetworks(false, false);
+    JsonDocument doc;
+    JsonArray arr = doc.to<JsonArray>();
+    for (int i = 0; i < n; ++i) {
+        String ssid = WiFi.SSID(i);
+        if (ssid.length() == 0) continue;
+        int32_t rssi = WiFi.RSSI(i);
+        bool secure = (WiFi.encryptionType(i) != WIFI_AUTH_OPEN);
+        bool dup = false;
+        for (JsonObject ex : arr) {
+            if (ssid == ex["ssid"].as<const char*>()) {
+                if (rssi > ex["rssi"].as<int>()) ex["rssi"] = rssi;
+                dup = true;
+                break;
+            }
+        }
+        if (!dup) {
+            JsonObject item = arr.add<JsonObject>();
+            item["ssid"] = ssid; item["rssi"] = rssi; item["secure"] = secure;
+        }
+    }
+    WiFi.scanDelete();
+    String out;
+    serializeJson(doc, out);
+    return sendJson(req, "200 OK", out);
+}
+
+esp_err_t IlluminatiHttpsServer::onWifiSave(httpd_req_t* req) {
+    auto* self = static_cast<IlluminatiHttpsServer*>(req->user_ctx);
+    String body;
+    if (readBody(req, body, 1024) != ESP_OK) return sendJson(req, "400 Bad Request", "{\"error\":\"Read failed\"}");
+    JsonDocument jreq;
+    if (deserializeJson(jreq, body) || !jreq["ssid"].is<const char*>()) {
+        return sendJson(req, "400 Bad Request", "{\"error\":\"Missing SSID\"}");
+    }
+    NetworkConfig net = self->wifi_.config();
+    net.ssid = String(jreq["ssid"].as<const char*>());
+    net.ssid.trim();
+    net.password = String(jreq["password"] | "");
+    if (xSemaphoreTake(self->ledMutex_, pdMS_TO_TICKS(250)) == pdTRUE) {
+        self->storage_.saveNetwork(net);
+        xSemaphoreGive(self->ledMutex_);
+    }
+    JsonDocument res;
+    res["ok"] = true;
+    res["ssid"] = net.ssid;
+    res["hostname"] = net.hostname;
+    String out;
+    serializeJson(res, out);
+    esp_err_t r = sendJson(req, "200 OK", out);
+    self->wifi_.updateConfig(net, true);
+    return r;
+}
+
+esp_err_t IlluminatiHttpsServer::onWifiReset(httpd_req_t* req) {
+    auto* self = static_cast<IlluminatiHttpsServer*>(req->user_ctx);
+    if (xSemaphoreTake(self->ledMutex_, pdMS_TO_TICKS(250)) == pdTRUE) {
+        self->storage_.clearWifiCredentials();
+        xSemaphoreGive(self->ledMutex_);
+    }
+    esp_err_t r = sendJson(req, "200 OK", "{\"ok\":true}");
+    NetworkConfig net = self->wifi_.config();
+    net.ssid = ""; net.password = "";
+    self->wifi_.updateConfig(net, true);
+    return r;
 }

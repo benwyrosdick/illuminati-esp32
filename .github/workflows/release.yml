@@ -1,0 +1,119 @@
+name: Build & Release Firmware
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    name: Build ESP32 Firmware
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Cache PlatformIO packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+          restore-keys: |
+            pio-${{ runner.os }}-
+
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+
+      - name: Validate OpenAPI & rebuild gzipped web headers
+        run: |
+          python3 -m json.tool web/openapi.json > /dev/null
+          python3 scripts/build_web.py
+
+      - name: Compile ESP32 firmware
+        run: pio run -e esp32dev
+
+      - name: Package OTA & merged factory binaries
+        id: package
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then
+            TAG="dev-${GITHUB_SHA::7}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+          mkdir -p dist
+          BUILD_DIR=".pio/build/esp32dev"
+          OTA_BIN="dist/illuminati-${TAG}-ota.bin"
+          FACTORY_BIN="dist/illuminati-${TAG}-factory.bin"
+
+          cp "${BUILD_DIR}/firmware.bin" "${OTA_BIN}"
+
+          BOOT_APP0="$HOME/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin"
+          if [ -x "$HOME/.platformio/packages/tool-esptool/esptool" ]; then
+            ESPTOOL="$HOME/.platformio/packages/tool-esptool/esptool"
+          elif [ -f "$HOME/.platformio/packages/tool-esptoolpy/esptool.py" ]; then
+            ESPTOOL="python3 $HOME/.platformio/packages/tool-esptoolpy/esptool.py"
+          else
+            pip install esptool
+            ESPTOOL="esptool"
+          fi
+
+          ${ESPTOOL} --chip esp32 merge-bin \
+            -o "${FACTORY_BIN}" \
+            --flash-mode dio \
+            --flash-freq 40m \
+            --flash-size 4MB \
+            0x1000 "${BUILD_DIR}/bootloader.bin" \
+            0x8000 "${BUILD_DIR}/partitions.bin" \
+            0xe000 "${BOOT_APP0}" \
+            0x10000 "${BUILD_DIR}/firmware.bin"
+
+          (cd dist && sha256sum "illuminati-${TAG}-ota.bin" "illuminati-${TAG}-factory.bin" > SHA256SUMS.txt)
+          ls -lh dist/
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: illuminati-${{ steps.package.outputs.tag }}
+          path: dist/
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.package.outputs.tag }}
+        run: |
+          cat <<EOF > dist/RELEASE_NOTES.md
+          ### Flashing Instructions
+
+          - **Wireless OTA update (already running Illuminati):** Upload \`illuminati-${TAG}-ota.bin\` in **Settings → Firmware Update (OTA)**, or run:
+            \`\`\`bash
+            curl -f -H "Expect:" -F "firmware=@illuminati-${TAG}-ota.bin" http://illuminati.local/api/ota
+            \`\`\`
+          - **Fresh ESP32 flash over USB (single merged image):**
+            \`\`\`bash
+            esptool --chip esp32 --baud 921600 write-flash 0x0 illuminati-${TAG}-factory.bin
+            \`\`\`
+          EOF
+
+          sed -i 's/^          //' dist/RELEASE_NOTES.md
+
+          gh release create "${TAG}" \
+            "dist/illuminati-${TAG}-ota.bin" \
+            "dist/illuminati-${TAG}-factory.bin" \
+            "dist/SHA256SUMS.txt" \
+            --title "Illuminati ${TAG}" \
+            --notes-file dist/RELEASE_NOTES.md \
+            --generate-notes

@@ -1,0 +1,56 @@
+scripts/build_web.py
+  h_4d9554034adb05 2,20,29-33,40
+src/api_docs.h
+  h_4d9554034adb05 7-454,459-588
+src/colors.cpp
+  h_4d9554034adb05 42-45,48
+src/https_server.cpp
+  h_4d9554034adb05 1-455
+src/https_server.h
+  h_4d9554034adb05 1-45
+src/led_engine.cpp
+  h_4d9554034adb05 84-89,101-103,122-124,128-190,193,236,266-328,515,536,557,578,605,618,655,687-689,751-758,804-813,819,826,835,843,849,854,880,897,909,915,929,941-1023
+src/led_engine.h
+  h_4d9554034adb05 16-21,47-58,145-162,184-188
+src/main.cpp
+  h_4d9554034adb05 2-3,10,17-18,53,79-86,90-92,98-110,112-113
+src/map_ui.h
+  h_4d9554034adb05 1-594
+src/sports_tracker.cpp
+  h_4d9554034adb05 152
+src/sports_tracker.h
+  h_4d9554034adb05 56,76
+src/storage.cpp
+  h_4d9554034adb05 161-199
+src/storage.h
+  h_4d9554034adb05 28-31
+src/tls_cert.h
+  h_4d9554034adb05 1-25
+src/web_server.cpp
+  h_4d9554034adb05 3,38,61-64,72,83-85,167-173,225-226,739-834
+src/web_server.h
+  h_4d9554034adb05 41,60-63
+src/web_ui.h
+  h_4d9554034adb05 7-755
+src/wifi_manager.cpp
+  h_4d9554034adb05 74,76-77
+web/docs.html
+  h_4d9554034adb05 72,104,261-296
+web/index.html
+  h_4d9554034adb05 134,138-139,377,480-482,485-498,501-504,566-567,576,589,597,603,606-613,617,639-640
+web/map.html
+  h_4d9554034adb05 1-767
+web/openapi.json
+  h_4d9554034adb05 26,49,185-206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f2289271caabbd067ec6a5a4152837c5f663f081",
+  "prompts": {},
+  "humans": {
+    "h_4d9554034adb05": {
+      "author": "Ben Wyrosdick <ben.wyrosdick@gmail.com>"
+    }
+  }
+}

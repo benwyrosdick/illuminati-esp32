@@ -1,4 +1,5 @@
 #include "https_server.h"
+#include "schools.h"
 #include "tls_cert.h"
 #include "web_ui.h"
 #include "map_ui.h"
@@ -23,7 +24,7 @@ bool IlluminatiHttpsServer::begin() {
     conf.port_secure = 443;
     conf.httpd.max_open_sockets = 2;  // Keep TLS heap usage safe alongside ESPN client
     conf.httpd.lru_purge_enable = true;
-    conf.httpd.max_uri_handlers = 28;
+    conf.httpd.max_uri_handlers = 30;
     conf.httpd.stack_size = 10240;
     conf.httpd.core_id = 0;
 
@@ -54,6 +55,7 @@ bool IlluminatiHttpsServer::begin() {
     reg("/api/map", HTTP_POST, onMapSave);
     reg("/api/map/clear", HTTP_POST, onMapClear);
     reg("/api/map/pixel", HTTP_POST, onMapPixel);
+    reg("/api/schools", HTTP_GET, onSchoolsList);
     reg("/api/sports", HTTP_POST, onSportsUpdate);
     reg("/api/sports/refresh", HTTP_POST, onSportsRefresh);
     reg("/api/sports/test", HTTP_POST, onSportsTest);
@@ -193,6 +195,7 @@ esp_err_t IlluminatiHttpsServer::onStatus(httpd_req_t* req) {
         c.add(NAMED_COLORS[i].rgb.r); c.add(NAMED_COLORS[i].rgb.g); c.add(NAMED_COLORS[i].rgb.b);
     }
 
+    const SchoolInfo& activeSchool = self->sports_.school();
     JsonObject themesObj = doc["themes"].to<JsonObject>();
     for (size_t i = 0; i < NAMED_THEMES_COUNT; ++i) {
         JsonArray t = themesObj[NAMED_THEMES[i].name].to<JsonArray>();
@@ -200,6 +203,13 @@ esp_err_t IlluminatiHttpsServer::onStatus(httpd_req_t* req) {
             JsonArray c = t.add<JsonArray>();
             c.add(NAMED_THEMES[i].colors[j].r); c.add(NAMED_THEMES[i].colors[j].g); c.add(NAMED_THEMES[i].colors[j].b);
         }
+    }
+    {
+        JsonArray st = themesObj[activeSchool.id].to<JsonArray>();
+        JsonArray c0 = st.add<JsonArray>();
+        c0.add(activeSchool.primary.r); c0.add(activeSchool.primary.g); c0.add(activeSchool.primary.b);
+        JsonArray c1 = st.add<JsonArray>();
+        c1.add(activeSchool.secondary.r); c1.add(activeSchool.secondary.g); c1.add(activeSchool.secondary.b);
     }
 
     JsonObject hwObj = doc["hardware"].to<JsonObject>();
@@ -235,22 +245,38 @@ esp_err_t IlluminatiHttpsServer::onStatus(httpd_req_t* req) {
     preObj["label"] = preLbl;
     preObj["remaining_sec"] = preRem;
 
-    auto writeGame = [](JsonObject obj, const TrackedGame& g) {
+    auto writeGame = [&activeSchool](JsonObject obj, const TrackedGame& g) {
         obj["sport"] = g.sportKey;
         obj["label"] = g.sportLabel;
         obj["event_id"] = g.eventId;
         obj["short_name"] = g.shortName;
         obj["state"] = g.statusState;
         obj["detail"] = g.statusDetail;
+        obj["team_abbr"] = activeSchool.abbr;
         obj["opp_abbr"] = g.oppAbbr;
-        obj["auburn_score"] = g.auburnScore;
+        obj["team_score"] = g.teamScore;
         obj["opp_score"] = g.oppScore;
-        obj["auburn_winner"] = g.auburnWinner;
+        obj["team_winner"] = g.teamWinner;
+        obj["auburn_score"] = g.teamScore;
+        obj["auburn_winner"] = g.teamWinner;
         obj["poll_ok"] = g.lastPollOk;
         obj["error"] = g.lastError;
     };
     SportsConfig scfg = self->sports_.config();
     JsonObject spObj = doc["sports"].to<JsonObject>();
+    spObj["school_id"] = activeSchool.id;
+    JsonObject scObj = spObj["school"].to<JsonObject>();
+    scObj["id"] = activeSchool.id;
+    scObj["name"] = activeSchool.name;
+    scObj["mascot"] = activeSchool.mascot;
+    scObj["conference"] = activeSchool.conference;
+    scObj["abbr"] = activeSchool.abbr;
+    scObj["rally_cry"] = activeSchool.rallyCry;
+    JsonArray scCols = scObj["colors"].to<JsonArray>();
+    JsonArray scC0 = scCols.add<JsonArray>();
+    scC0.add(activeSchool.primary.r); scC0.add(activeSchool.primary.g); scC0.add(activeSchool.primary.b);
+    JsonArray scC1 = scCols.add<JsonArray>();
+    scC1.add(activeSchool.secondary.r); scC1.add(activeSchool.secondary.g); scC1.add(activeSchool.secondary.b);
     spObj["basketball_enabled"] = scfg.basketballEnabled;
     spObj["football_enabled"] = scfg.footballEnabled;
     spObj["game_ambiance"] = scfg.gameAmbiance;
@@ -281,7 +307,7 @@ esp_err_t IlluminatiHttpsServer::onStatus(httpd_req_t* req) {
     otaObj["update_available"] = ost.updateAvailable;
     otaObj["asset_name"] = ost.assetName;
     otaObj["progress"] = ost.progress;
-    otaObj["last_check_ago_sec"] = (ost.lastCheckMs > 0) ? ((millis() - ost.lastCheckMs) / 1000UL) : -1;
+    otaObj["last_check_ago_sec"] = (ost.lastCheckMs > 0) ? static_cast<int32_t>((millis() - ost.lastCheckMs) / 1000UL) : -1;
     otaObj["last_error"] = ost.lastError;
 
     String out;
@@ -492,6 +518,32 @@ static bool isSafeLedPinHttps(uint8_t pin) {
     return false;
 }
 
+esp_err_t IlluminatiHttpsServer::onSchoolsList(httpd_req_t* req) {
+    auto* self = static_cast<IlluminatiHttpsServer*>(req->user_ctx);
+    JsonDocument doc;
+    doc["default"] = DEFAULT_SCHOOL_ID;
+    doc["selected"] = self->sports_.school().id;
+    JsonArray arr = doc["schools"].to<JsonArray>();
+    for (size_t i = 0; i < SCHOOLS_COUNT; ++i) {
+        const SchoolInfo& sc = SCHOOLS[i];
+        JsonObject o = arr.add<JsonObject>();
+        o["id"] = sc.id;
+        o["name"] = sc.name;
+        o["mascot"] = sc.mascot;
+        o["conference"] = sc.conference;
+        o["abbr"] = sc.abbr;
+        o["rally_cry"] = sc.rallyCry;
+        JsonArray cols = o["colors"].to<JsonArray>();
+        JsonArray c0 = cols.add<JsonArray>();
+        c0.add(sc.primary.r); c0.add(sc.primary.g); c0.add(sc.primary.b);
+        JsonArray c1 = cols.add<JsonArray>();
+        c1.add(sc.secondary.r); c1.add(sc.secondary.g); c1.add(sc.secondary.b);
+    }
+    String out;
+    serializeJson(doc, out);
+    return sendJson(req, "200 OK", out);
+}
+
 esp_err_t IlluminatiHttpsServer::onSportsUpdate(httpd_req_t* req) {
     auto* self = static_cast<IlluminatiHttpsServer*>(req->user_ctx);
     String body;
@@ -500,6 +552,15 @@ esp_err_t IlluminatiHttpsServer::onSportsUpdate(httpd_req_t* req) {
     if (deserializeJson(jreq, body)) return sendJson(req, "400 Bad Request", "{\"error\":\"Invalid JSON\"}");
 
     SportsConfig cfg = self->sports_.config();
+    if (jreq["school_id"].is<const char*>()) {
+        String sid = String(jreq["school_id"].as<const char*>());
+        sid.trim();
+        sid.toLowerCase();
+        if (!isValidSchoolId(sid)) {
+            return sendJson(req, "400 Bad Request", "{\"error\":\"Unknown school_id\"}");
+        }
+        cfg.schoolId = sid;
+    }
     if (jreq["basketball_enabled"].is<bool>()) cfg.basketballEnabled = jreq["basketball_enabled"].as<bool>();
     if (jreq["football_enabled"].is<bool>())   cfg.footballEnabled   = jreq["football_enabled"].as<bool>();
     if (jreq["game_ambiance"].is<bool>())      cfg.gameAmbiance      = jreq["game_ambiance"].as<bool>();
@@ -507,12 +568,28 @@ esp_err_t IlluminatiHttpsServer::onSportsUpdate(httpd_req_t* req) {
     if (jreq["pregame_minutes"].is<int>())     cfg.pregameMinutes    = constrain(jreq["pregame_minutes"].as<int>(), 5, 60);
     if (jreq["live_poll_sec"].is<int>())       cfg.livePollSec       = constrain(jreq["live_poll_sec"].as<int>(), 5, 60);
 
+    const SchoolInfo& sc = findSchool(cfg.schoolId);
     if (xSemaphoreTake(self->ledMutex_, pdMS_TO_TICKS(250)) == pdTRUE) {
         self->storage_.saveSports(cfg);
+        self->leds_.setTeamTheme(sc.primary, sc.secondary, sc.rallyCry);
+        if (jreq["apply_colors"] | false) {
+            RoutineState next = self->leds_.state();
+            next.colorCount = 2;
+            next.colors[0] = sc.primary;
+            next.colors[1] = sc.secondary;
+            if (next.name == "off") next.name = "solid";
+            self->leds_.setRoutine(next, true);
+            self->storage_.saveRoutine(self->leds_.state());
+        }
         xSemaphoreGive(self->ledMutex_);
     }
     self->sports_.updateConfig(cfg);
-    return sendJson(req, "200 OK", "{\"ok\":true}");
+    JsonDocument res;
+    res["ok"] = true;
+    res["school_id"] = sc.id;
+    String out;
+    serializeJson(res, out);
+    return sendJson(req, "200 OK", out);
 }
 
 esp_err_t IlluminatiHttpsServer::onSportsRefresh(httpd_req_t* req) {
@@ -534,7 +611,7 @@ esp_err_t IlluminatiHttpsServer::onSportsTest(httpd_req_t* req) {
     bool ok = false;
     String label;
     if (xSemaphoreTake(self->ledMutex_, pdMS_TO_TICKS(250)) == pdTRUE) {
-        ok = SportsTracker::triggerTestCelebration(self->leds_, preset);
+        ok = self->sports_.triggerTestCelebration(self->leds_, preset);
         if (ok) {
             label = self->leds_.isPregamePreview() ? "4-Stage Pre-Game Preview (20s)" : self->leds_.activeCelebrationLabel();
         }

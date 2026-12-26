@@ -1,4 +1,5 @@
 #include "web_server.h"
+#include "schools.h"
 #include "web_ui.h"
 #include "map_ui.h"
 #include "api_docs.h"
@@ -54,6 +55,7 @@ void IlluminatiWebServer::begin() {
     server_.on("/api/wifi", HTTP_POST, [this]() { handleWifiSave(); });
     server_.on("/api/wifi/reset", HTTP_POST, [this]() { handleWifiReset(); });
 
+    server_.on("/api/schools", HTTP_GET, [this]() { handleSchoolsList(); });
     server_.on("/api/sports", HTTP_POST, [this]() { handleSportsUpdate(); });
     server_.on("/api/sports/refresh", HTTP_POST, [this]() { handleSportsRefresh(); });
     server_.on("/api/sports/test", HTTP_POST, [this]() { handleSportsTest(); });
@@ -210,6 +212,7 @@ void IlluminatiWebServer::handleStatus() {
         c.add(NAMED_COLORS[i].rgb.b);
     }
 
+    const SchoolInfo& activeSchool = sports_.school();
     JsonObject themesObj = doc["themes"].to<JsonObject>();
     for (size_t i = 0; i < NAMED_THEMES_COUNT; ++i) {
         JsonArray t = themesObj[NAMED_THEMES[i].name].to<JsonArray>();
@@ -219,6 +222,17 @@ void IlluminatiWebServer::handleStatus() {
             c.add(NAMED_THEMES[i].colors[j].g);
             c.add(NAMED_THEMES[i].colors[j].b);
         }
+    }
+    {
+        JsonArray st = themesObj[activeSchool.id].to<JsonArray>();
+        JsonArray c0 = st.add<JsonArray>();
+        c0.add(activeSchool.primary.r);
+        c0.add(activeSchool.primary.g);
+        c0.add(activeSchool.primary.b);
+        JsonArray c1 = st.add<JsonArray>();
+        c1.add(activeSchool.secondary.r);
+        c1.add(activeSchool.secondary.g);
+        c1.add(activeSchool.secondary.b);
     }
 
     const HardwareConfig& hw = leds_.hardware();
@@ -255,23 +269,39 @@ void IlluminatiWebServer::handleStatus() {
     preObj["label"] = leds_.pregameLabel();
     preObj["remaining_sec"] = leds_.pregameRemainingSec();
 
-    auto writeGame = [](JsonObject obj, const TrackedGame& g) {
+    auto writeGame = [&activeSchool](JsonObject obj, const TrackedGame& g) {
         obj["sport"] = g.sportKey;
         obj["label"] = g.sportLabel;
         obj["event_id"] = g.eventId;
         obj["short_name"] = g.shortName;
         obj["state"] = g.statusState;
         obj["detail"] = g.statusDetail;
+        obj["team_abbr"] = activeSchool.abbr;
         obj["opp_abbr"] = g.oppAbbr;
-        obj["auburn_score"] = g.auburnScore;
+        obj["team_score"] = g.teamScore;
         obj["opp_score"] = g.oppScore;
-        obj["auburn_winner"] = g.auburnWinner;
+        obj["team_winner"] = g.teamWinner;
+        obj["auburn_score"] = g.teamScore;
+        obj["auburn_winner"] = g.teamWinner;
         obj["poll_ok"] = g.lastPollOk;
         obj["error"] = g.lastError;
     };
 
     SportsConfig scfg = sports_.config();
     JsonObject spObj = doc["sports"].to<JsonObject>();
+    spObj["school_id"] = activeSchool.id;
+    JsonObject scObj = spObj["school"].to<JsonObject>();
+    scObj["id"] = activeSchool.id;
+    scObj["name"] = activeSchool.name;
+    scObj["mascot"] = activeSchool.mascot;
+    scObj["conference"] = activeSchool.conference;
+    scObj["abbr"] = activeSchool.abbr;
+    scObj["rally_cry"] = activeSchool.rallyCry;
+    JsonArray scCols = scObj["colors"].to<JsonArray>();
+    JsonArray scC0 = scCols.add<JsonArray>();
+    scC0.add(activeSchool.primary.r); scC0.add(activeSchool.primary.g); scC0.add(activeSchool.primary.b);
+    JsonArray scC1 = scCols.add<JsonArray>();
+    scC1.add(activeSchool.secondary.r); scC1.add(activeSchool.secondary.g); scC1.add(activeSchool.secondary.b);
     spObj["basketball_enabled"] = scfg.basketballEnabled;
     spObj["football_enabled"] = scfg.footballEnabled;
     spObj["game_ambiance"] = scfg.gameAmbiance;
@@ -302,7 +332,7 @@ void IlluminatiWebServer::handleStatus() {
     otaObj["update_available"] = ost.updateAvailable;
     otaObj["asset_name"] = ost.assetName;
     otaObj["progress"] = ost.progress;
-    otaObj["last_check_ago_sec"] = (ost.lastCheckMs > 0) ? ((millis() - ost.lastCheckMs) / 1000UL) : -1;
+    otaObj["last_check_ago_sec"] = (ost.lastCheckMs > 0) ? static_cast<int32_t>((millis() - ost.lastCheckMs) / 1000UL) : -1;
     otaObj["last_error"] = ost.lastError;
 
     sendJson(200, doc);
@@ -592,6 +622,29 @@ void IlluminatiWebServer::handleWifiReset() {
     wifi_.updateConfig(net, true);
 }
 
+void IlluminatiWebServer::handleSchoolsList() {
+    JsonDocument doc;
+    doc["default"] = DEFAULT_SCHOOL_ID;
+    doc["selected"] = sports_.school().id;
+    JsonArray arr = doc["schools"].to<JsonArray>();
+    for (size_t i = 0; i < SCHOOLS_COUNT; ++i) {
+        const SchoolInfo& sc = SCHOOLS[i];
+        JsonObject o = arr.add<JsonObject>();
+        o["id"] = sc.id;
+        o["name"] = sc.name;
+        o["mascot"] = sc.mascot;
+        o["conference"] = sc.conference;
+        o["abbr"] = sc.abbr;
+        o["rally_cry"] = sc.rallyCry;
+        JsonArray cols = o["colors"].to<JsonArray>();
+        JsonArray c0 = cols.add<JsonArray>();
+        c0.add(sc.primary.r); c0.add(sc.primary.g); c0.add(sc.primary.b);
+        JsonArray c1 = cols.add<JsonArray>();
+        c1.add(sc.secondary.r); c1.add(sc.secondary.g); c1.add(sc.secondary.b);
+    }
+    sendJson(200, doc);
+}
+
 void IlluminatiWebServer::handleSportsUpdate() {
     JsonDocument req;
     DeserializationError err = deserializeJson(req, server_.arg("plain"));
@@ -603,6 +656,18 @@ void IlluminatiWebServer::handleSportsUpdate() {
     }
 
     SportsConfig cfg = sports_.config();
+    if (req["school_id"].is<const char*>()) {
+        String sid = String(req["school_id"].as<const char*>());
+        sid.trim();
+        sid.toLowerCase();
+        if (!isValidSchoolId(sid)) {
+            JsonDocument res;
+            res["error"] = "Unknown school_id";
+            sendJson(400, res);
+            return;
+        }
+        cfg.schoolId = sid;
+    }
     if (req["basketball_enabled"].is<bool>()) cfg.basketballEnabled = req["basketball_enabled"].as<bool>();
     if (req["football_enabled"].is<bool>())   cfg.footballEnabled   = req["football_enabled"].as<bool>();
     if (req["game_ambiance"].is<bool>())      cfg.gameAmbiance      = req["game_ambiance"].as<bool>();
@@ -613,8 +678,22 @@ void IlluminatiWebServer::handleSportsUpdate() {
     storage_.saveSports(cfg);
     sports_.updateConfig(cfg);
 
+    const SchoolInfo& sc = findSchool(cfg.schoolId);
+    leds_.setTeamTheme(sc.primary, sc.secondary, sc.rallyCry);
+
+    if (req["apply_colors"] | false) {
+        RoutineState next = leds_.state();
+        next.colorCount = 2;
+        next.colors[0] = sc.primary;
+        next.colors[1] = sc.secondary;
+        if (next.name == "off") next.name = "solid";
+        leds_.setRoutine(next, true);
+        markRoutineDirty();
+    }
+
     JsonDocument res;
     res["ok"] = true;
+    res["school_id"] = sc.id;
     sendJson(200, res);
 }
 
@@ -634,7 +713,7 @@ void IlluminatiWebServer::handleSportsTest() {
         }
     }
 
-    if (!SportsTracker::triggerTestCelebration(leds_, preset)) {
+    if (!sports_.triggerTestCelebration(leds_, preset)) {
         JsonDocument res;
         res["error"] = "Unknown preset (use mbb_1, mbb_2, mbb_3, cfb_1, cfb_2, cfb_3, cfb_td, win, pregame)";
         sendJson(400, res);

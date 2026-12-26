@@ -44,6 +44,7 @@ private:
     static esp_err_t onMapSave(httpd_req_t* req);
     static esp_err_t onMapClear(httpd_req_t* req);
     static esp_err_t onMapPixel(httpd_req_t* req);
+    static esp_err_t onSchoolsList(httpd_req_t* req);
     static esp_err_t onSportsUpdate(httpd_req_t* req);
     static esp_err_t onSportsRefresh(httpd_req_t* req);
     static esp_err_t onSportsTest(httpd_req_t* req);

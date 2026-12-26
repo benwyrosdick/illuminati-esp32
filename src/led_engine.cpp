@@ -400,6 +400,12 @@ void LedEngine::cancelCelebration() {
     forceImmediateTick_ = true;
 }
 
+void LedEngine::setTeamTheme(RGB primary, RGB secondary, const String& rallyCry) {
+    teamPrimary_ = primary;
+    teamSecondary_ = secondary;
+    teamRallyCry_ = rallyCry.length() > 0 ? rallyCry : String("GO TEAM!");
+}
+
 void LedEngine::setPregameState(bool active, float progress01, const String& label, uint32_t remainingSec) {
     bool wasActive = pregameActive_;
     pregameActive_ = active;
@@ -461,17 +467,27 @@ static RGB lerpRgb(RGB a, RGB b, float t) {
 }
 
 void LedEngine::tickPregame(uint32_t now) {
-    const RGB AUB_ORANGE = {229, 96, 0};
-    const RGB AUB_NAVY   = {11, 35, 128};
-    const RGB AUB_DIM_NV = {4, 12, 48};
-    const RGB AUB_WHITE  = {255, 255, 255};
+    const RGB TEAM_PRIM  = teamPrimary_;
+    const RGB TEAM_SEC   = teamSecondary_;
+    const RGB PURE_WHITE = {255, 255, 255};
+    const bool secIsWhite = (TEAM_SEC.r > 200 && TEAM_SEC.g > 200 && TEAM_SEC.b > 200);
+    // For primary+white schools, use a deep dim primary for unfilled/trough contrast
+    const RGB TEAM_DIM_BG = secIsWhite
+        ? RGB{static_cast<uint8_t>(TEAM_PRIM.r / 5), static_cast<uint8_t>(TEAM_PRIM.g / 5), static_cast<uint8_t>(TEAM_PRIM.b / 5)}
+        : RGB{static_cast<uint8_t>(TEAM_SEC.r / 3), static_cast<uint8_t>(TEAM_SEC.g / 3), static_cast<uint8_t>(TEAM_SEC.b / 3)};
+    const RGB TEAM_BREATH_LOW = secIsWhite ? TEAM_DIM_BG : TEAM_SEC;
 
     if (pregamePreviewActive_) {
         float u = static_cast<float>(now - pregamePreviewStartMs_) / static_cast<float>(pregamePreviewDurationMs_);
         if (u >= 1.0f) {
             pregamePreviewActive_ = false;
-            const RGB tipColors[] = {AUB_ORANGE, AUB_WHITE, AUB_NAVY};
-            triggerCelebration("TIPOFF! WAR EAGLE!", "trails", tipColors, 3,
+            const RGB tipColors3[] = {TEAM_PRIM, PURE_WHITE, TEAM_SEC};
+            const RGB tipColors2[] = {TEAM_PRIM, PURE_WHITE};
+            String cry = teamRallyCry_;
+            cry.toUpperCase();
+            triggerCelebration("TIPOFF! " + cry, "trails",
+                               secIsWhite ? tipColors2 : tipColors3,
+                               secIsWhite ? 2 : 3,
                                2400, 85, 12000, 45, 14, 0, 85);
             return;
         }
@@ -499,14 +515,13 @@ void LedEngine::tickPregame(uint32_t now) {
     float p = constrain(pregameProgress_, 0.0f, 1.0f);
 
     if (p < 0.50f) {
-        // STAGE 1 (T-30 -> T-15 min): Calm Auburn Navy & Orange breathing pulse
+        // STAGE 1 (T-30 -> T-15 min): Calm team breathing pulse
         float stageP = p / 0.50f;
         float periodMs = 4600.0f - stageP * 1400.0f;  // 4.6s -> 3.2s gentle breath
         float phase = fmodf(static_cast<float>(now), periodMs) / periodMs;
         float wave = 0.5f - 0.5f * cosf(phase * 2.0f * PI);  // 0..1 smooth cosine
-        // Blend navy -> warm orange on peaks, warming slightly over the 15 minutes
-        float orangePeak = 0.45f + 0.55f * stageP;
-        RGB c = lerpRgb(AUB_NAVY, AUB_ORANGE, wave * orangePeak);
+        float peakMix = 0.45f + 0.55f * stageP;
+        RGB c = lerpRgb(TEAM_BREATH_LOW, TEAM_PRIM, wave * peakMix);
         float intensity = 0.45f + 0.55f * wave;
         c.r = static_cast<uint8_t>(roundf(c.r * intensity));
         c.g = static_cast<uint8_t>(roundf(c.g * intensity));
@@ -526,11 +541,11 @@ void LedEngine::tickPregame(uint32_t now) {
         for (uint16_t i = 0; i < hw_.numPixels; ++i) {
             uint16_t px = mapClockIndex(static_cast<int32_t>(i));
             if (i < fullLit) {
-                setPixel(px, AUB_ORANGE);
+                setPixel(px, TEAM_PRIM);
             } else if (i == fullLit) {
-                setPixel(px, lerpRgb(AUB_ORANGE, AUB_WHITE, tipPulse));
+                setPixel(px, lerpRgb(TEAM_PRIM, PURE_WHITE, tipPulse));
             } else {
-                setPixel(px, AUB_DIM_NV);
+                setPixel(px, TEAM_DIM_BG);
             }
         }
         showStrip();
@@ -538,7 +553,7 @@ void LedEngine::tickPregame(uint32_t now) {
     }
 
     if (p < 0.9667f) {
-        // STAGE 3 (T-5 -> T-1 min): Accelerating Auburn Orange & Blue chase (220ms -> 55ms)
+        // STAGE 3 (T-5 -> T-1 min): Accelerating team colors chase (220ms -> 55ms)
         float stageP = (p - 0.8333f) / 0.1334f;
         uint32_t stepDelay = static_cast<uint32_t>(roundf(220.0f - stageP * 165.0f));
         if (pregameLastStepMs_ == 0 || (now - pregameLastStepMs_) >= stepDelay) {
@@ -546,8 +561,8 @@ void LedEngine::tickPregame(uint32_t now) {
             pregameStep_++;
         }
         const RGB pattern[] = {
-            AUB_ORANGE, AUB_ORANGE, AUB_ORANGE,
-            AUB_NAVY,   AUB_NAVY,   AUB_NAVY,
+            TEAM_PRIM, TEAM_PRIM, TEAM_PRIM,
+            TEAM_SEC,  TEAM_SEC,  TEAM_SEC,
             {0, 0, 0}
         };
         const size_t patLen = sizeof(pattern) / sizeof(pattern[0]);
@@ -558,18 +573,21 @@ void LedEngine::tickPregame(uint32_t now) {
         return;
     }
 
-    // STAGE 4 (Final 60s -> Tipoff): Blazing Auburn Orange / White / Navy trails (60ms -> 28ms)
+    // STAGE 4 (Final 60s -> Tipoff): Blazing team color trails (60ms -> 28ms)
     float stageP = (p - 0.9667f) / 0.0333f;
     uint32_t stepDelay = static_cast<uint32_t>(roundf(60.0f - stageP * 32.0f));
     if (pregameLastStepMs_ == 0 || (now - pregameLastStepMs_) >= stepDelay) {
         pregameLastStepMs_ = now;
         pregameStep_++;
     }
-    const RGB trailCols[] = {AUB_ORANGE, AUB_WHITE, AUB_NAVY};
+    const RGB trailCols3[] = {TEAM_PRIM, PURE_WHITE, TEAM_SEC};
+    const RGB trailCols2[] = {TEAM_PRIM, TEAM_SEC};
+    const RGB* trailCols = secIsWhite ? trailCols2 : trailCols3;
+    const size_t trailCount = secIsWhite ? 2 : 3;
     const int32_t trailLen = 12;
     for (uint16_t i = 0; i < hw_.numPixels; ++i) {
         int32_t stepPos = static_cast<int32_t>(i) + pregameStep_;
-        size_t cIdx = (stepPos / trailLen) % 3;
+        size_t cIdx = (stepPos / trailLen) % trailCount;
         float frac = 1.0f - static_cast<float>(stepPos % trailLen) / static_cast<float>(trailLen - 1);
         float h, s, v;
         rgbToHsv(trailCols[cIdx], h, s, v);

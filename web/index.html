@@ -9,6 +9,9 @@
   --bg:#0d1017;--card:#161b26;--card2:#1d2433;--border:#2a3347;
   --text:#e8edf7;--muted:#8d99b2;--accent:#6c8cff;--accent2:#9b7bff;
   --danger:#ef5350;--ok:#34d399;--warn:#fbbf24;
+  --team1:rgb(229,96,0);--team2:rgb(11,35,128);
+  --team1-rgb:229,96,0;--team2-rgb:11,35,128;
+  --team1-fg:#fff;--team2-fg:#fff;
   --radius:14px;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -78,20 +81,24 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
 .toast.show{opacity:1}
 .hidden{display:none!important}
 .preview-bar{height:8px;border-radius:999px;margin-bottom:14px;background:var(--card2);border:1px solid var(--border)}
-.alert-banner{background:linear-gradient(135deg,rgba(229,96,0,.28),rgba(11,35,128,.45));border:1px solid #e56000;color:#fff;padding:12px 14px;border-radius:var(--radius);margin-bottom:14px;display:none;align-items:center;justify-content:space-between;gap:10px;font-weight:700}
+.alert-banner{background:linear-gradient(135deg,rgba(var(--team1-rgb),.32),rgba(var(--team2-rgb),.45));border:1px solid var(--team1);color:#fff;padding:12px 14px;border-radius:var(--radius);margin-bottom:14px;display:none;align-items:center;justify-content:space-between;gap:10px;font-weight:700}
 .alert-banner.show{display:flex}
 .sports-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
 @media(max-width:560px){.sports-grid{grid-template-columns:1fr}}
-.game-card{background:linear-gradient(160deg,rgba(11,35,128,.35),var(--card));border:1px solid rgba(229,96,0,.35);border-radius:var(--radius);padding:15px}
+.game-card{background:linear-gradient(160deg,rgba(var(--team2-rgb),.30),var(--card));border:1px solid rgba(var(--team1-rgb),.45);border-radius:var(--radius);padding:15px}
 .game-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px}
 .game-title{font-weight:700;font-size:.95rem}
 .badge{font-size:.7rem;font-weight:800;letter-spacing:.6px;text-transform:uppercase;padding:3px 8px;border-radius:999px;background:var(--card2);color:var(--muted);border:1px solid var(--border)}
-.badge.live{background:rgba(229,96,0,.25);color:#ff944d;border-color:#e56000}
+.badge.live{background:rgba(var(--team1-rgb),.25);color:var(--team1);border-color:var(--team1)}
 .badge.final{background:rgba(52,211,153,.15);color:var(--ok);border-color:rgba(52,211,153,.4)}
 .matchup{font-size:1.15rem;font-weight:800;margin-bottom:4px}
-.score-line{font-size:1.45rem;font-weight:800;color:#ff944d;font-variant-numeric:tabular-nums;margin:4px 0}
-.aub-btn{background:linear-gradient(135deg,#e56000,#b84600);border:none;color:#fff}
-.aub-navy{background:linear-gradient(135deg,#173fa8,#0b2380);border:1px solid rgba(229,96,0,.5);color:#fff}
+.score-line{font-size:1.45rem;font-weight:800;color:var(--team1);font-variant-numeric:tabular-nums;margin:4px 0}
+.team-btn{background:var(--team1);border:1px solid rgba(255,255,255,.16);color:var(--team1-fg)}
+.team-sec{background:var(--team2);border:1px solid rgba(var(--team1-rgb),.6);color:var(--team2-fg)}
+.school-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.school-bar select{flex:1;min-width:200px}
+.school-chips{display:flex;align-items:center;gap:6px}
+.school-chip{width:26px;height:26px;border-radius:7px;border:2px solid rgba(255,255,255,.25)}
 .test-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px}
 .prog-wrap{width:100%;height:10px;background:var(--card2);border:1px solid var(--border);border-radius:999px;overflow:hidden;margin-top:10px;display:none}
 .prog-bar{height:100%;width:0%;background:linear-gradient(90deg,var(--accent),var(--ok));transition:width .15s}
@@ -230,6 +237,22 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
 
   <!-- SPORTS VIEW -->
   <section id="viewSports" class="hidden">
+    <div class="card">
+      <div class="card-head">
+        <h2>School / Team</h2>
+        <span class="hint" id="schoolMeta">SEC · Tigers</span>
+      </div>
+      <div class="school-bar">
+        <select id="spSchool" onfocus="schoolPickerOpen=true" onmousedown="schoolPickerOpen=true" ontouchstart="schoolPickerOpen=true" onblur="schoolPickerOpen=false" onchange="schoolPickerOpen=false;selectSchool(this.value)"></select>
+        <div class="school-chips">
+          <span class="school-chip" id="schoolChip1" title="Primary color"></span>
+          <span class="school-chip" id="schoolChip2" title="Secondary color"></span>
+        </div>
+        <button class="btn team-btn sm" id="applySchoolBtn" onclick="applySchoolColors()">Apply Colors to Lights</button>
+      </div>
+      <div class="hint" style="margin-top:8px">Sets the ESPN team to track, game-day colors, and the team theme on the Lights page.</div>
+    </div>
+
     <div class="sports-grid">
       <div class="game-card" id="mbbCard">
         <div class="game-top">
@@ -258,24 +281,24 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
         <button class="btn sm" onclick="refreshSports()">Refresh Now</button>
       </div>
       <div class="toggle-row">
-        <label for="spMbb" style="font-weight:600">Track Auburn Basketball</label>
+        <label for="spMbb" id="spMbbLabel" style="font-weight:600">Track Auburn Basketball</label>
         <input type="checkbox" id="spMbb" checked>
       </div>
       <div class="toggle-row">
-        <label for="spCfb" style="font-weight:600">Track Auburn Football</label>
+        <label for="spCfb" id="spCfbLabel" style="font-weight:600">Track Auburn Football</label>
         <input type="checkbox" id="spCfb" checked>
       </div>
       <div class="toggle-row">
         <div>
           <label for="spPre" style="font-weight:600">Pre-Game Hype Countdown</label>
-          <div class="hint">4-stage Auburn ramp: breathing → fill bar → fast chase → trails → tipoff flash</div>
+          <div class="hint" id="spPreHint">4-stage Auburn ramp: breathing → fill bar → fast chase → trails → tipoff flash</div>
         </div>
         <input type="checkbox" id="spPre" checked>
       </div>
       <div class="toggle-row">
         <div>
           <label for="spAmb" style="font-weight:600">Game-Day Ambiance</label>
-          <div class="hint">Slow Auburn orange &amp; blue fade while a game is live</div>
+          <div class="hint" id="spAmbHint">Slow Auburn colors fade while a game is live</div>
         </div>
         <input type="checkbox" id="spAmb">
       </div>
@@ -290,7 +313,7 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
         </div>
       </div>
       <div class="actions">
-        <button class="btn aub-btn" onclick="saveSports()">Save Sports Settings</button>
+        <button class="btn team-btn" onclick="saveSports()">Save Sports Settings</button>
       </div>
     </div>
 
@@ -301,18 +324,18 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
       </div>
       <div class="hint" style="margin-bottom:8px">Basketball</div>
       <div class="test-grid" style="margin-bottom:14px">
-        <button class="btn aub-navy" onclick="testSports('mbb_1')">Free Throw (+1)</button>
-        <button class="btn aub-btn" onclick="testSports('mbb_2')">2-Pointer (+2)</button>
-        <button class="btn aub-btn" onclick="testSports('mbb_3')">3-Pointer (+3)</button>
+        <button class="btn team-sec" onclick="testSports('mbb_1')">Free Throw (+1)</button>
+        <button class="btn team-btn" onclick="testSports('mbb_2')">2-Pointer (+2)</button>
+        <button class="btn team-btn" onclick="testSports('mbb_3')">3-Pointer (+3)</button>
       </div>
       <div class="hint" style="margin-bottom:8px">Football &amp; Special</div>
       <div class="test-grid">
-        <button class="btn aub-navy" onclick="testSports('cfb_1')">Extra Point (+1)</button>
-        <button class="btn aub-navy" onclick="testSports('cfb_2')">2-Pt / Safety (+2)</button>
-        <button class="btn aub-btn" onclick="testSports('cfb_3')">Field Goal (+3)</button>
-        <button class="btn aub-btn" onclick="testSports('cfb_td')">Touchdown (+6)</button>
-        <button class="btn primary" onclick="testSports('win')">War Eagle Win!</button>
-        <button class="btn aub-btn" onclick="testSports('pregame')">Preview Pre-Game (20s)</button>
+        <button class="btn team-sec" onclick="testSports('cfb_1')">Extra Point (+1)</button>
+        <button class="btn team-sec" onclick="testSports('cfb_2')">2-Pt / Safety (+2)</button>
+        <button class="btn team-btn" onclick="testSports('cfb_3')">Field Goal (+3)</button>
+        <button class="btn team-btn" onclick="testSports('cfb_td')">Touchdown (+6)</button>
+        <button class="btn primary" id="spWinBtn" onclick="testSports('win')">War Eagle! Win</button>
+        <button class="btn team-btn" onclick="testSports('pregame')">Preview Pre-Game (20s)</button>
         <button class="btn danger" onclick="stopAlert()">Stop Celebration</button>
       </div>
     </div>
@@ -500,6 +523,9 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
 
 <script>
 let state = null;
+let schoolsCatalog = [];
+let schoolPickerOpen = false;
+let lastRenderedSchoolId = null;
 let currentTab = 'lights';
 let lastActiveRoutine = 'rainbow';
 let updateTimer = null;
@@ -552,6 +578,46 @@ function showTab(tab){
 
 function rgbStr(c){ return `rgb(${c[0]},${c[1]},${c[2]})`; }
 function isLight(c){ return (c[0]*0.299 + c[1]*0.587 + c[2]*0.114) > 160; }
+
+async function loadSchools(){
+  try{
+    const res = await fetch('/api/schools');
+    const data = await res.json();
+    schoolsCatalog = data.schools || [];
+    const sel = document.getElementById('spSchool');
+    sel.innerHTML = '';
+    const groups = {};
+    schoolsCatalog.forEach(s => {
+      if(!groups[s.conference]) groups[s.conference] = [];
+      groups[s.conference].push(s);
+    });
+    Object.entries(groups).forEach(([conf, list]) => {
+      const og = document.createElement('optgroup');
+      og.label = conf;
+      list.forEach(s => {
+        const opt = document.createElement('option');
+        opt.value = s.id;
+        opt.textContent = `${s.name} ${s.mascot} (${s.abbr})`;
+        og.appendChild(opt);
+      });
+      sel.appendChild(og);
+    });
+    const activeId = (state && state.sports && state.sports.school_id) || data.selected || 'auburn';
+    sel.value = activeId;
+  }catch(e){}
+}
+
+function applySchoolThemeCss(sc){
+  if(!sc || !sc.colors || sc.colors.length < 2) return;
+  const c1 = sc.colors[0], c2 = sc.colors[1];
+  const root = document.documentElement.style;
+  root.setProperty('--team1', rgbStr(c1));
+  root.setProperty('--team2', rgbStr(c2));
+  root.setProperty('--team1-rgb', `${c1[0]},${c1[1]},${c1[2]}`);
+  root.setProperty('--team2-rgb', `${c2[0]},${c2[1]},${c2[2]}`);
+  root.setProperty('--team1-fg', isLight(c1) ? '#111' : '#fff');
+  root.setProperty('--team2-fg', isLight(c2) ? '#111' : '#fff');
+}
 
 async function loadStatus(){
   try{
@@ -690,19 +756,25 @@ function renderAll(){
     });
   }
 
-  // Themes
+  // Themes (rebuilds automatically if active school theme changes)
+  const activeSchool = (state.sports && state.sports.school) || null;
   const tg = document.getElementById('themesGrid');
-  if(!tg.dataset.built){
-    tg.dataset.built = '1';
-    Object.entries(state.themes).forEach(([name, cols]) => {
+  const themeSig = JSON.stringify(state.themes || {}) + '|' + (activeSchool ? activeSchool.id : '');
+  if(tg.dataset.sig !== themeSig){
+    tg.dataset.sig = themeSig;
+    tg.innerHTML = '';
+    Object.entries(state.themes || {}).forEach(([name, cols]) => {
       const w = 14;
       const stops = cols.map((c,i)=>`${rgbStr(c)} ${i*w}px, ${rgbStr(c)} ${i*w+w}px`).join(',');
       const b = document.createElement('button');
       b.className = 'theme-btn';
       b.style.background = `repeating-linear-gradient(55deg,${stops})`;
-      b.textContent = name.replace('_',' ');
+      const isSchoolTheme = activeSchool && name === activeSchool.id;
+      b.textContent = isSchoolTheme ? activeSchool.name : name.replace(/_/g,' ');
+      if(isSchoolTheme) b.title = `Selected school: ${activeSchool.name} ${activeSchool.mascot}`;
       b.onclick = () => {
         state.routine.args.colors = cols.map(c=>[...c]);
+        if(state.routine.name === 'off') state.routine.name = 'solid';
         pushRoutine();
         renderAll();
       };
@@ -805,8 +877,30 @@ function renderAll(){
 
   // Sports cards & settings
   if(state.sports){
-    renderGameCard('mbb', state.sports.basketball, state.sports.basketball_enabled, net.connected);
-    renderGameCard('cfb', state.sports.football, state.sports.football_enabled, net.connected);
+    const sc = state.sports.school || {
+      id:'auburn', name:'Auburn', mascot:'Tigers', conference:'SEC',
+      abbr:'AUB', rally_cry:'War Eagle!', colors:[[229,96,0],[11,35,128]]
+    };
+    if(sc.id !== lastRenderedSchoolId){
+      lastRenderedSchoolId = sc.id;
+      applySchoolThemeCss(sc);
+      document.getElementById('tabSports').textContent = `${sc.name} Sports`;
+      document.getElementById('schoolMeta').textContent = `${sc.conference} · ${sc.mascot} (${sc.abbr})`;
+      document.getElementById('schoolChip1').style.background = rgbStr(sc.colors[0]);
+      document.getElementById('schoolChip2').style.background = rgbStr(sc.colors[1]);
+      document.getElementById('spMbbLabel').textContent = `Track ${sc.name} Basketball`;
+      document.getElementById('spCfbLabel').textContent = `Track ${sc.name} Football`;
+      document.getElementById('spPreHint').textContent = `4-stage ${sc.name} ramp: breathing → fill bar → fast chase → trails → tipoff flash`;
+      document.getElementById('spAmbHint').textContent = `Slow ${sc.name} colors fade while a game is live`;
+      document.getElementById('spWinBtn').textContent = `${sc.rally_cry} Win`;
+      const spSel = document.getElementById('spSchool');
+      if(spSel && spSel.options.length && !schoolPickerOpen && document.activeElement !== spSel){
+        spSel.value = sc.id;
+      }
+    }
+
+    renderGameCard('mbb', state.sports.basketball, state.sports.basketball_enabled, net.connected, sc);
+    renderGameCard('cfb', state.sports.football, state.sports.football_enabled, net.connected, sc);
     if(!document.getElementById('spPoll').dataset.init){
       document.getElementById('spPoll').dataset.init = '1';
       document.getElementById('spMbb').checked = !!state.sports.basketball_enabled;
@@ -819,7 +913,7 @@ function renderAll(){
   }
 }
 
-function renderGameCard(prefix, g, enabled, wifiConnected){
+function renderGameCard(prefix, g, enabled, wifiConnected, sc){
   const badge = document.getElementById(prefix + 'Badge');
   const matchup = document.getElementById(prefix + 'Matchup');
   const score = document.getElementById(prefix + 'Score');
@@ -846,22 +940,25 @@ function renderGameCard(prefix, g, enabled, wifiConnected){
     badge.className = 'badge';
     matchup.textContent = 'Checking ESPN...';
     score.classList.add('hidden');
-    detail.textContent = g && g.error ? g.error : 'Fetching Auburn schedule';
+    detail.textContent = g && g.error ? g.error : `Fetching ${sc.name} schedule`;
     return;
   }
 
-  matchup.textContent = g.short_name || 'Auburn Tigers';
+  matchup.textContent = g.short_name || `${sc.name} ${sc.mascot}`;
   detail.textContent = g.detail || '';
+  const abbr = g.team_abbr || sc.abbr || 'TEAM';
+  const myScore = (g.team_score !== undefined) ? g.team_score : g.auburn_score;
+  const myWin = (g.team_winner !== undefined) ? g.team_winner : g.auburn_winner;
 
   if(g.state === 'in'){
     badge.textContent = 'LIVE';
     badge.className = 'badge live';
-    score.textContent = `AUB ${Math.max(0,g.auburn_score)} – ${g.opp_abbr || 'OPP'} ${Math.max(0,g.opp_score)}`;
+    score.textContent = `${abbr} ${Math.max(0,myScore)} – ${g.opp_abbr || 'OPP'} ${Math.max(0,g.opp_score)}`;
     score.classList.remove('hidden');
   }else if(g.state === 'post'){
-    badge.textContent = g.auburn_winner ? 'WIN' : 'FINAL';
+    badge.textContent = myWin ? 'WIN' : 'FINAL';
     badge.className = 'badge final';
-    score.textContent = `AUB ${Math.max(0,g.auburn_score)} – ${g.opp_abbr || 'OPP'} ${Math.max(0,g.opp_score)}`;
+    score.textContent = `${abbr} ${Math.max(0,myScore)} – ${g.opp_abbr || 'OPP'} ${Math.max(0,g.opp_score)}`;
     score.classList.remove('hidden');
   }else{
     badge.textContent = 'UPCOMING';
@@ -870,8 +967,44 @@ function renderGameCard(prefix, g, enabled, wifiConnected){
   }
 }
 
+async function selectSchool(schoolId){
+  if(!schoolId) return;
+  try{
+    const res = await fetch('/api/sports', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({school_id: schoolId})
+    });
+    if(!res.ok) throw new Error();
+    const sc = schoolsCatalog.find(s => s.id === schoolId);
+    toast(sc ? `Switched to ${sc.name} ${sc.mascot}! Polling ESPN...` : 'School updated!');
+    await loadStatus();
+    setTimeout(loadStatus, 2500);
+  }catch(e){
+    toast('Failed to switch school');
+  }
+}
+
+async function applySchoolColors(){
+  const schoolId = document.getElementById('spSchool').value || (state && state.sports && state.sports.school_id) || 'auburn';
+  try{
+    const res = await fetch('/api/sports', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({school_id: schoolId, apply_colors: true})
+    });
+    if(!res.ok) throw new Error();
+    const sc = schoolsCatalog.find(s => s.id === schoolId);
+    toast(sc ? `Applied ${sc.name} colors to lights!` : 'Applied school colors!');
+    await loadStatus();
+  }catch(e){
+    toast('Failed to apply school colors');
+  }
+}
+
 async function saveSports(){
   const payload = {
+    school_id: document.getElementById('spSchool').value || 'auburn',
     basketball_enabled: document.getElementById('spMbb').checked,
     football_enabled: document.getElementById('spCfb').checked,
     pregame_enabled: document.getElementById('spPre').checked,
@@ -1213,9 +1346,11 @@ function uploadFirmware(){
   xhr.send(fd);
 }
 
+loadSchools();
 loadStatus();
 setInterval(()=>{
   if(!state) return;
+  if(schoolPickerOpen || (document.activeElement && document.activeElement.tagName === 'SELECT')) return;
   const activeOverlay = (state.alert && state.alert.active) || (state.pregame && state.pregame.active);
   const otaBusy = state.ota && (state.ota.state === 'checking' || state.ota.state === 'downloading' || state.ota.state === 'rebooting');
   if(currentTab === 'sports' || activeOverlay || otaBusy){

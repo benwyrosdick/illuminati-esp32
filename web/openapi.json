@@ -97,9 +97,15 @@
         "responses": { "200": { "description": "Alert cancelled" } }
       }
     },
+    "/api/schools": {
+      "get": {
+        "summary": "List predefined schools with ESPN IDs and team colors",
+        "responses": { "200": { "description": "Default school, selected school, and predefined schools array" } }
+      }
+    },
     "/api/sports": {
       "post": {
-        "summary": "Update Auburn sports tracking settings",
+        "summary": "Select school and update sports tracking settings",
         "requestBody": {
           "required": true,
           "content": {
@@ -107,6 +113,8 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "school_id": { "type": "string", "example": "auburn" },
+                  "apply_colors": { "type": "boolean" },
                   "basketball_enabled": { "type": "boolean" },
                   "football_enabled": { "type": "boolean" },
                   "pregame_enabled": { "type": "boolean" },
@@ -123,13 +131,13 @@
     },
     "/api/sports/refresh": {
       "post": {
-        "summary": "Force an immediate ESPN poll for Auburn games",
+        "summary": "Force an immediate ESPN poll for the selected school",
         "responses": { "200": { "description": "Refresh scheduled" } }
       }
     },
     "/api/sports/test": {
       "post": {
-        "summary": "Preview an Auburn score celebration",
+        "summary": "Preview a score celebration in the selected school's colors",
         "requestBody": {
           "required": true,
           "content": {

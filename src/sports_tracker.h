@@ -4,8 +4,10 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include "led_engine.h"
+#include "schools.h"
 
 struct SportsConfig {
+    String schoolId = DEFAULT_SCHOOL_ID;
     bool basketballEnabled = true;
     bool footballEnabled = true;
     bool gameAmbiance = false;
@@ -16,18 +18,18 @@ struct SportsConfig {
 
 struct TrackedGame {
     String sportKey;      // "basketball" or "football"
-    String sportLabel;    // "Auburn Basketball" or "Auburn Football"
+    String sportLabel;    // "<School> Basketball" or "<School> Football"
     String sportPath;     // ESPN path segment
-    String secGroup;      // ESPN conference group ID ("23" SEC MBB, "8" SEC CFB)
+    String confGroup;     // ESPN conference group ID
     String eventId;
     String shortName;
     String statusState;   // "pre", "in", "post", ""
     String statusDetail;
     String eventDateIso;
     String oppAbbr;
-    int auburnScore = -1;
+    int teamScore = -1;
     int oppScore = -1;
-    bool auburnWinner = false;
+    bool teamWinner = false;
     bool hasBaseline = false;
     bool winCelebrated = false;
     bool lastPollOk = false;
@@ -41,7 +43,7 @@ struct PendingSportsEvent {
     String sportKey;
     int delta = 0;
     bool isWin = false;
-    int auburnScore = 0;
+    int teamScore = 0;
     int oppScore = 0;
     String oppAbbr;
 };
@@ -58,10 +60,11 @@ public:
     // Called from Core 1 main loop() to apply score celebrations & optional game-day ambiance
     void loop(LedEngine& leds);
 
-    // Manually trigger a named Auburn celebration ("mbb_1", "mbb_2", "mbb_3", "cfb_1", "cfb_2", "cfb_3", "cfb_td", "win")
-    static bool triggerTestCelebration(LedEngine& leds, const String& preset);
+    // Manually trigger a named celebration using the currently selected school
+    bool triggerTestCelebration(LedEngine& leds, const String& preset);
 
     SportsConfig config() const;
+    const SchoolInfo& school() const;
     TrackedGame basketballSnapshot() const;
     TrackedGame footballSnapshot() const;
     bool isAnyGameLive() const;
@@ -69,11 +72,13 @@ public:
 private:
     mutable SemaphoreHandle_t mutex_ = nullptr;
     SportsConfig cfg_;
+    const SchoolInfo* school_ = nullptr;
     TrackedGame basketball_;
     TrackedGame football_;
     PendingSportsEvent pendingEvent_;
     volatile bool forcePoll_ = false;
     volatile bool paused_ = false;
+    volatile bool schoolDirtyForLeds_ = true;
 
     bool ambianceActive_ = false;
     RoutineState preAmbianceRoutine_;
@@ -83,28 +88,34 @@ private:
     String activePregameName_;
     String tipoffCelebratedEventId_;
 
+    void resetTrackedGamesForSchool(const SchoolInfo& sc);
+
     static void taskEntry(void* param);
     void taskLoop();
 
-    void pollGame(TrackedGame& game, bool enabled, uint16_t livePollSec, uint16_t pregameMinutes, bool force);
-    bool fetchConferenceScoreboard(const String& sportPath, const String& secGroup,
+    void pollGame(TrackedGame& game, const SchoolInfo& sc, const String& polledSchoolId,
+                  bool enabled, uint16_t livePollSec, uint16_t pregameMinutes, bool force);
+    bool fetchConferenceScoreboard(const String& sportPath, const String& confGroup,
+                                   const SchoolInfo& sc,
                                    bool& outFound, String& outEventId,
                                    String& outShortName, String& outDateIso,
                                    String& outState, String& outDetail,
-                                   String& outOppAbbr, int& outAubScore, int& outOppScore,
-                                   bool& outAubWinner, String& outErr);
-    bool fetchTeamNextEvent(const String& sportPath, String& outEventId,
+                                   String& outOppAbbr, int& outTeamScore, int& outOppScore,
+                                   bool& outTeamWinner, String& outErr);
+    bool fetchTeamNextEvent(const String& sportPath, const SchoolInfo& sc,
+                            String& outEventId,
                             String& outShortName, String& outDateIso,
                             String& outState, String& outDetail,
-                            String& outOppAbbr, int& outAubScore, int& outOppScore,
-                            bool& outAubWinner, String& outErr);
+                            String& outOppAbbr, int& outTeamScore, int& outOppScore,
+                            bool& outTeamWinner, String& outErr);
     bool fetchEventScoreboard(const String& sportPath, const String& eventId,
+                              const SchoolInfo& sc,
                               String& outShortName, String& outDateIso,
                               String& outState, String& outDetail,
-                              String& outOppAbbr, int& outAubScore, int& outOppScore,
-                              bool& outAubWinner, String& outErr);
+                              String& outOppAbbr, int& outTeamScore, int& outOppScore,
+                              bool& outTeamWinner, String& outErr);
 
     uint32_t nextPollIntervalMs(const TrackedGame& game, uint16_t livePollSec, uint16_t pregameMinutes) const;
     static time_t parseIsoUtc(const String& iso);
-    static void applyEventCelebration(LedEngine& leds, const PendingSportsEvent& ev);
+    static void applyEventCelebration(LedEngine& leds, const SchoolInfo& sc, const PendingSportsEvent& ev);
 };

@@ -53,6 +53,7 @@ private:
     void handleWifiScan();
     void handleWifiSave();
     void handleWifiReset();
+    void handleSchoolsList();
     void handleSportsUpdate();
     void handleSportsRefresh();
     void handleSportsTest();

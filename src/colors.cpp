@@ -1,4 +1,5 @@
 #include "colors.h"
+#include "schools.h"
 #include <math.h>
 
 const NamedColor NAMED_COLORS[] = {
@@ -19,7 +20,6 @@ static const RGB THEME_RAINBOW[]    = {{255, 0, 0}, {255, 127, 0}, {255, 255, 0}
 static const RGB THEME_XMAS[]       = {{255, 0, 0}, {0, 255, 0}, {255, 255, 255}};
 static const RGB THEME_EASTER[]     = {{0, 255, 255}, {0, 255, 96}, {255, 0, 255}, {255, 255, 0}};
 static const RGB THEME_RGB[]        = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}};
-static const RGB THEME_AUBURN[]     = {{229, 96, 0}, {11, 35, 128}};
 
 const NamedTheme NAMED_THEMES[] = {
     {"mardi_gras", THEME_MARDI_GRAS, sizeof(THEME_MARDI_GRAS) / sizeof(RGB)},
@@ -27,7 +27,6 @@ const NamedTheme NAMED_THEMES[] = {
     {"xmas",       THEME_XMAS,       sizeof(THEME_XMAS) / sizeof(RGB)},
     {"easter",     THEME_EASTER,     sizeof(THEME_EASTER) / sizeof(RGB)},
     {"rgb",        THEME_RGB,        sizeof(THEME_RGB) / sizeof(RGB)},
-    {"auburn",     THEME_AUBURN,     sizeof(THEME_AUBURN) / sizeof(RGB)},
 };
 const size_t NAMED_THEMES_COUNT = sizeof(NAMED_THEMES) / sizeof(NAMED_THEMES[0]);
 
@@ -172,6 +171,18 @@ size_t decodeColorToken(const String& rawToken, RGB* out, size_t maxOut) {
                 out[j] = NAMED_THEMES[i].colors[j];
             }
             return n;
+        }
+    }
+
+    // 1b. Check predefined schools (e.g. "auburn", "alabama", "georgia", "lsu")
+    for (size_t i = 0; i < SCHOOLS_COUNT; ++i) {
+        if (token == SCHOOLS[i].id) {
+            out[0] = SCHOOLS[i].primary;
+            if (maxOut >= 2) {
+                out[1] = SCHOOLS[i].secondary;
+                return 2;
+            }
+            return 1;
         }
     }
 

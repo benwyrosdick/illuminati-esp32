@@ -185,22 +185,32 @@ const SECTIONS = [
     ]
   },
   {
-    title: 'Auburn Live Sports',
+    title: 'Live College Sports',
     endpoints: [
+      {
+        method: 'GET',
+        path: '/api/schools',
+        summary: 'List predefined schools & colors',
+        desc: 'Returns all predefined Division I schools with their ID, display name, mascot, conference, ESPN abbreviation, rally cry, and LED colors (defaults to "auburn").',
+        params: []
+      },
       {
         method: 'POST',
         path: '/api/sports',
-        summary: 'Configure Auburn Basketball & Football tracking',
-        desc: 'Saves tracking preferences to flash and updates the Core 0 ESPN polling task immediately.',
+        summary: 'Select school & configure Basketball / Football tracking',
+        desc: 'Saves the selected school and tracking preferences to flash, updates the active team theme on the Lights page, and polls ESPN immediately.',
         params: [
-          ['basketball_enabled', 'bool', 'Track Auburn Men\'s Basketball (ESPN Team 2)'],
-          ['football_enabled', 'bool', 'Track Auburn Football (ESPN Team 2)'],
-          ['pregame_enabled', 'bool', 'Enable 4-stage Auburn pre-game countdown ramp'],
+          ['school_id', 'string', 'Predefined school ID from GET /api/schools (default: "auburn")'],
+          ['apply_colors', 'bool', 'Optional: immediately set the active routine colors to the chosen school'],
+          ['basketball_enabled', 'bool', 'Track Men\'s Basketball on ESPN'],
+          ['football_enabled', 'bool', 'Track College Football on ESPN'],
+          ['pregame_enabled', 'bool', 'Enable 4-stage team pre-game countdown ramp'],
           ['pregame_minutes', 'int', '5–60 minutes before tipoff/kickoff (default 30)'],
-          ['game_ambiance', 'bool', 'Slow Auburn orange & blue fade while a game is live'],
+          ['game_ambiance', 'bool', 'Slow team colors fade while a game is live'],
           ['live_poll_sec', 'int', '5–60 seconds between ESPN polls during live games']
         ],
         body: {
+          school_id: 'auburn',
           basketball_enabled: true,
           football_enabled: true,
           pregame_enabled: true,
@@ -213,14 +223,14 @@ const SECTIONS = [
         method: 'POST',
         path: '/api/sports/refresh',
         summary: 'Poll ESPN immediately',
-        desc: 'Triggers an immediate out-of-cycle ESPN poll for enabled Auburn sports.',
+        desc: 'Triggers an immediate out-of-cycle ESPN poll for the selected school.',
         params: []
       },
       {
         method: 'POST',
         path: '/api/sports/test',
-        summary: 'Preview an Auburn celebration',
-        desc: 'Triggers one of the built-in Auburn Basketball / Football score or victory celebrations.',
+        summary: 'Preview a team celebration',
+        desc: 'Triggers one of the built-in Basketball / Football score or victory celebrations using the currently selected school\'s colors and rally cry.',
         params: [
           ['preset', 'string', 'mbb_1 | mbb_2 | mbb_3 | cfb_1 | cfb_2 | cfb_3 | cfb_td | win | pregame']
         ],

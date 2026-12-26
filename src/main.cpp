@@ -2,6 +2,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include "config.h"
+#include "schools.h"
 #include "led_engine.h"
 #include "storage.h"
 #include "wifi_manager.h"
@@ -72,7 +73,9 @@ void setup() {
                   hw.topLight, hw.clockwise ? "cw" : "ccw");
     Serial.printf("[LED] Initial routine='%s', brightness=%u%%, colors=%u\n",
                   routine.name.c_str(), routine.brightness, routine.colorCount);
-    Serial.printf("[Sports] Auburn MBB=%s, CFB=%s, PreGame=%s(%um), Ambiance=%s, Poll=%us\n",
+    const SchoolInfo& school = findSchool(sportsCfg.schoolId);
+    Serial.printf("[Sports] %s (%s) MBB=%s, CFB=%s, PreGame=%s(%um), Ambiance=%s, Poll=%us\n",
+                  school.name, school.abbr,
                   sportsCfg.basketballEnabled ? "on" : "off",
                   sportsCfg.footballEnabled ? "on" : "off",
                   sportsCfg.pregameEnabled ? "on" : "off",
@@ -80,6 +83,7 @@ void setup() {
                   sportsCfg.gameAmbiance ? "on" : "off",
                   sportsCfg.livePollSec);
 
+    ledEngine.setTeamTheme(school.primary, school.secondary, school.rallyCry);
     ledEngine.begin(hw, routine);
 
     static Pixel3D savedMap[MAX_PIXELS];

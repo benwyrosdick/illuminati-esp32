@@ -4,7 +4,7 @@
 
 // Firmware version (automatically overridden by GitHub Actions on tagged builds)
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION        "0.1.0"
+#define FIRMWARE_VERSION        "0.3.0"
 #endif
 
 // GitHub Releases OTA auto-update defaults (changeable in Settings UI)
@@ -38,8 +38,8 @@
 // Debounce delay before persisting routine changes to NVS flash
 #define STATE_SAVE_DELAY_MS     2000
 
-// Auburn Tigers (ESPN Team ID 2 for both Men's Basketball and Football)
-#define AUBURN_TEAM_ID          "2"
+// Default tracked school (changeable at runtime from predefined list in schools.cpp)
+#define DEFAULT_SCHOOL_ID       "auburn"
 #define DEFAULT_SPORTS_POLL_SEC 10
 #define SPORTS_IDLE_POLL_MS     300000  // 5 minutes when next game is far away
 #define SPORTS_PREGAME_POLL_MS  30000   // 30 seconds near tipoff/kickoff

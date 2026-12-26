@@ -137,8 +137,7 @@ void Storage::loadSports(SportsConfig& cfg) {
     if (!prefs.begin(NVS_NS, true)) {
         return;
     }
-    cfg.schoolId          = prefs.getString("sp_school", DEFAULT_SCHOOL_ID);
-    if (!isValidSchoolId(cfg.schoolId)) cfg.schoolId = DEFAULT_SCHOOL_ID;
+    cfg.schoolId          = findSchool(prefs.getString("sp_school", DEFAULT_SCHOOL_ID)).id;
     cfg.basketballEnabled = prefs.getBool("sp_mbb", true);
     cfg.footballEnabled   = prefs.getBool("sp_cfb", true);
     cfg.gameAmbiance      = prefs.getBool("sp_amb", false);
@@ -153,7 +152,7 @@ void Storage::saveSports(const SportsConfig& cfg) {
     if (!prefs.begin(NVS_NS, false)) {
         return;
     }
-    prefs.putString("sp_school", isValidSchoolId(cfg.schoolId) ? cfg.schoolId : String(DEFAULT_SCHOOL_ID));
+    prefs.putString("sp_school", cfg.schoolId);
     prefs.putBool("sp_mbb", cfg.basketballEnabled);
     prefs.putBool("sp_cfb", cfg.footballEnabled);
     prefs.putBool("sp_amb", cfg.gameAmbiance);

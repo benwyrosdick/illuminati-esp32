@@ -347,8 +347,9 @@ void LedEngine::triggerCelebration(const String& label,
 
     alertColorCount_ = min<uint8_t>(colorCount, MAX_COLORS);
     if (alertColorCount_ == 0) {
-        alertColors_[0] = {229, 96, 0};   // Auburn Orange
-        alertColors_[1] = {11, 35, 128};  // Auburn Navy
+        // No colors given: use the selected school's
+        alertColors_[0] = team_->primary;
+        alertColors_[1] = team_->secondary;
         alertColorCount_ = 2;
     } else {
         for (uint8_t i = 0; i < alertColorCount_; ++i) {
@@ -366,10 +367,6 @@ void LedEngine::triggerCelebration(const String& label,
     }
     for (uint16_t s = 0; s < patternSurround && alertEnumeratedCount_ < MAX_ENUMERATED_COLORS; ++s) {
         alertEnumerated_[alertEnumeratedCount_++] = {0, 0, 0};
-    }
-    if (alertEnumeratedCount_ == 0) {
-        alertEnumerated_[0] = {229, 96, 0};
-        alertEnumeratedCount_ = 1;
     }
 
     // Brief 35ms settle so HTTP/Wi-Fi TX finishes before the first RMT LED frame
@@ -400,10 +397,13 @@ void LedEngine::cancelCelebration() {
     forceImmediateTick_ = true;
 }
 
-void LedEngine::setTeamTheme(RGB primary, RGB secondary, const String& rallyCry) {
-    teamPrimary_ = primary;
-    teamSecondary_ = secondary;
-    teamRallyCry_ = rallyCry.length() > 0 ? rallyCry : String("GO TEAM!");
+void LedEngine::applySchoolColors(const SchoolInfo& sc) {
+    RoutineState next = state_;
+    next.colorCount = 2;
+    next.colors[0] = sc.primary;
+    next.colors[1] = sc.secondary;
+    if (next.name == "off") next.name = "solid";
+    setRoutine(next, true);
 }
 
 void LedEngine::setPregameState(bool active, float progress01, const String& label, uint32_t remainingSec) {
@@ -467,10 +467,10 @@ static RGB lerpRgb(RGB a, RGB b, float t) {
 }
 
 void LedEngine::tickPregame(uint32_t now) {
-    const RGB TEAM_PRIM  = teamPrimary_;
-    const RGB TEAM_SEC   = teamSecondary_;
+    const RGB TEAM_PRIM  = team_->primary;
+    const RGB TEAM_SEC   = team_->secondary;
     const RGB PURE_WHITE = {255, 255, 255};
-    const bool secIsWhite = (TEAM_SEC.r > 200 && TEAM_SEC.g > 200 && TEAM_SEC.b > 200);
+    const bool secIsWhite = isNearWhite(TEAM_SEC);
     // For primary+white schools, use a deep dim primary for unfilled/trough contrast
     const RGB TEAM_DIM_BG = secIsWhite
         ? RGB{static_cast<uint8_t>(TEAM_PRIM.r / 5), static_cast<uint8_t>(TEAM_PRIM.g / 5), static_cast<uint8_t>(TEAM_PRIM.b / 5)}
@@ -481,13 +481,11 @@ void LedEngine::tickPregame(uint32_t now) {
         float u = static_cast<float>(now - pregamePreviewStartMs_) / static_cast<float>(pregamePreviewDurationMs_);
         if (u >= 1.0f) {
             pregamePreviewActive_ = false;
-            const RGB tipColors3[] = {TEAM_PRIM, PURE_WHITE, TEAM_SEC};
-            const RGB tipColors2[] = {TEAM_PRIM, PURE_WHITE};
-            String cry = teamRallyCry_;
+            RGB tipColors[3];
+            const uint8_t tipCount = teamPalette(*team_, tipColors);
+            String cry = team_->rallyCry;
             cry.toUpperCase();
-            triggerCelebration("TIPOFF! " + cry, "trails",
-                               secIsWhite ? tipColors2 : tipColors3,
-                               secIsWhite ? 2 : 3,
+            triggerCelebration("TIPOFF! " + cry, "trails", tipColors, tipCount,
                                2400, 85, 12000, 45, 14, 0, 85);
             return;
         }
@@ -580,10 +578,8 @@ void LedEngine::tickPregame(uint32_t now) {
         pregameLastStepMs_ = now;
         pregameStep_++;
     }
-    const RGB trailCols3[] = {TEAM_PRIM, PURE_WHITE, TEAM_SEC};
-    const RGB trailCols2[] = {TEAM_PRIM, TEAM_SEC};
-    const RGB* trailCols = secIsWhite ? trailCols2 : trailCols3;
-    const size_t trailCount = secIsWhite ? 2 : 3;
+    RGB trailCols[3];
+    const uint8_t trailCount = teamPalette(*team_, trailCols);
     const int32_t trailLen = 12;
     for (uint16_t i = 0; i < hw_.numPixels; ++i) {
         int32_t stepPos = static_cast<int32_t>(i) + pregameStep_;
@@ -624,7 +620,7 @@ void LedEngine::tickCelebration(uint32_t now) {
         return;
     }
 
-    // Phase 2: Auburn celebration pattern
+    // Phase 2: celebration pattern
     if (!alertPhase2Started_) {
         alertPhase2Started_ = true;
         alertSequence_ = 0;

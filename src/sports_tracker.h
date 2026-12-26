@@ -93,8 +93,8 @@ private:
     static void taskEntry(void* param);
     void taskLoop();
 
-    void pollGame(TrackedGame& game, const SchoolInfo& sc, const String& polledSchoolId,
-                  bool enabled, uint16_t livePollSec, uint16_t pregameMinutes, bool force);
+    void pollGame(TrackedGame& game, const SchoolInfo& sc,
+                  uint16_t livePollSec, uint16_t pregameMinutes, bool force);
     bool fetchConferenceScoreboard(const String& sportPath, const String& confGroup,
                                    const SchoolInfo& sc,
                                    bool& outFound, String& outEventId,

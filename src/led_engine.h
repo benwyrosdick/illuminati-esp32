@@ -4,6 +4,7 @@
 #include <Adafruit_NeoPixel.h>
 #include "config.h"
 #include "colors.h"
+#include "schools.h"
 
 struct HardwareConfig {
     uint16_t numPixels = DEFAULT_NUM_PIXELS;
@@ -75,7 +76,9 @@ public:
     String activeCelebrationLabel() const { return alertActive_ ? alertLabel_ : ""; }
 
     // 4-Stage Pre-Game Hype Ramp (progress 0.0 at T-window -> 1.0 at T-0:00)
-    void setTeamTheme(RGB primary, RGB secondary, const String& rallyCry);
+    void setTeam(const SchoolInfo& sc) { team_ = &sc; }  // sc must be a SCHOOLS[] entry
+    // Set the active routine colors to the school's, turning the lights on if off
+    void applySchoolColors(const SchoolInfo& sc);
     void setPregameState(bool active, float progress01, const String& label, uint32_t remainingSec);
     void startPregamePreview(uint32_t durationMs = 20000);
     void cancelPregamePreview();
@@ -132,9 +135,7 @@ private:
     bool alertPhase2Started_ = false;
 
     // Pre-game 4-stage hype countdown state (never mutates user's saved state_)
-    RGB teamPrimary_ = {229, 96, 0};
-    RGB teamSecondary_ = {11, 35, 128};
-    String teamRallyCry_ = "War Eagle!";
+    const SchoolInfo* team_ = &defaultSchool();
     bool pregameActive_ = false;
     bool pregamePreviewActive_ = false;
     float pregameProgress_ = 0.0f;

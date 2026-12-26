@@ -64,26 +64,31 @@ const SchoolInfo& defaultSchool() {
     return SCHOOLS[0];
 }
 
-const SchoolInfo& findSchool(const String& id) {
+const SchoolInfo* lookupSchool(const String& id) {
     String key = id;
     key.trim();
     key.toLowerCase();
     for (size_t i = 0; i < SCHOOLS_COUNT; ++i) {
         if (key == SCHOOLS[i].id) {
-            return SCHOOLS[i];
+            return &SCHOOLS[i];
         }
     }
-    return SCHOOLS[0];
+    return nullptr;
 }
 
-bool isValidSchoolId(const String& id) {
-    String key = id;
-    key.trim();
-    key.toLowerCase();
-    for (size_t i = 0; i < SCHOOLS_COUNT; ++i) {
-        if (key == SCHOOLS[i].id) {
-            return true;
-        }
-    }
-    return false;
+const SchoolInfo& findSchool(const String& id) {
+    const SchoolInfo* sc = lookupSchool(id);
+    return sc ? *sc : defaultSchool();
+}
+
+bool isNearWhite(RGB c) {
+    return c.r > 200 && c.g > 200 && c.b > 200;
+}
+
+uint8_t teamPalette(const SchoolInfo& sc, RGB out[3]) {
+    uint8_t n = 0;
+    out[n++] = sc.primary;
+    if (!isNearWhite(sc.secondary)) out[n++] = RGB{255, 255, 255};
+    out[n++] = sc.secondary;
+    return n;
 }

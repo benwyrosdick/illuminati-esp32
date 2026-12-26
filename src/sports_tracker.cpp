@@ -6,12 +6,6 @@
 #include <ArduinoJson.h>
 #include <time.h>
 
-static const RGB PURE_WHITE = {255, 255, 255};
-
-static bool isNearWhite(RGB c) {
-    return c.r > 200 && c.g > 200 && c.b > 200;
-}
-
 // Buffered reader for ArduinoJson over WiFiClientSecure: avoids 1-byte virtual reads
 // and properly waits across 16 KB TLS record boundaries instead of returning false EOF.
 struct TlsReader {
@@ -138,7 +132,7 @@ SportsConfig SportsTracker::config() const {
 const SchoolInfo& SportsTracker::school() const {
     const SchoolInfo* sc = &defaultSchool();
     if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(100)) == pdTRUE) {
-        if (school_) sc = school_;
+        sc = school_;
         xSemaphoreGive(mutex_);
     }
     return *sc;
@@ -184,17 +178,17 @@ void SportsTracker::taskLoop() {
         if (WiFi.status() == WL_CONNECTED && !paused_) {
             SportsConfig cfg = config();
             const SchoolInfo& sc = school();
-            String polledSchoolId = sc.id;
             bool force = forcePoll_;
             if (force) forcePoll_ = false;
 
             if (cfg.basketballEnabled) {
                 TrackedGame local = basketballSnapshot();
-                pollGame(local, sc, polledSchoolId, true, cfg.livePollSec, cfg.pregameMinutes, force);
+                pollGame(local, sc, cfg.livePollSec, cfg.pregameMinutes, force);
             }
-            if (cfg.footballEnabled) {
+            // Skip if the school changed during the basketball poll; the next pass covers the new one
+            if (cfg.footballEnabled && &school() == &sc) {
                 TrackedGame local = footballSnapshot();
-                pollGame(local, sc, polledSchoolId, true, cfg.livePollSec, cfg.pregameMinutes, force);
+                pollGame(local, sc, cfg.livePollSec, cfg.pregameMinutes, force);
             }
         }
         vTaskDelay(pdMS_TO_TICKS(1000));
@@ -508,9 +502,8 @@ bool SportsTracker::fetchEventScoreboard(const String& sportPath, const String& 
     return true;
 }
 
-void SportsTracker::pollGame(TrackedGame& game, const SchoolInfo& sc, const String& polledSchoolId,
-                             bool enabled, uint16_t livePollSec, uint16_t pregameMinutes, bool force) {
-    if (!enabled) return;
+void SportsTracker::pollGame(TrackedGame& game, const SchoolInfo& sc,
+                             uint16_t livePollSec, uint16_t pregameMinutes, bool force) {
     uint32_t now = millis();
     uint32_t interval = nextPollIntervalMs(game, livePollSec, pregameMinutes);
     if (!force && game.lastPollMs != 0 && (now - game.lastPollMs) < interval) {
@@ -630,7 +623,7 @@ void SportsTracker::pollGame(TrackedGame& game, const SchoolInfo& sc, const Stri
 
     // Commit updated snapshot + any triggered event atomically (discard if school changed mid-poll)
     if (xSemaphoreTake(mutex_, pdMS_TO_TICKS(200)) == pdTRUE) {
-        if (cfg_.schoolId == polledSchoolId) {
+        if (school_ == &sc) {
             if (game.sportKey == "basketball") {
                 basketball_ = game;
             } else {
@@ -646,10 +639,8 @@ void SportsTracker::pollGame(TrackedGame& game, const SchoolInfo& sc, const Stri
 
 void SportsTracker::applyEventCelebration(LedEngine& leds, const SchoolInfo& sc, const PendingSportsEvent& ev) {
     const RGB twoCols[]   = {sc.primary, sc.secondary};
-    const RGB threeCols[] = {sc.primary, PURE_WHITE, sc.secondary};
-    const bool secWhite   = isNearWhite(sc.secondary);
-    const RGB* bigCols    = secWhite ? twoCols : threeCols;
-    const uint8_t bigCnt  = secWhite ? 2 : 3;
+    RGB bigCols[3];
+    const uint8_t bigCnt = teamPalette(sc, bigCols);
 
     if (ev.isWin) {
         String cry = sc.rallyCry;
@@ -700,7 +691,7 @@ void SportsTracker::applyEventCelebration(LedEngine& leds, const SchoolInfo& sc,
 
 bool SportsTracker::triggerTestCelebration(LedEngine& leds, const String& preset) {
     const SchoolInfo& sc = school();
-    leds.setTeamTheme(sc.primary, sc.secondary, sc.rallyCry);
+    leds.setTeam(sc);
 
     if (preset == "pregame") {
         leds.startPregamePreview(20000);
@@ -741,7 +732,7 @@ void SportsTracker::loop(LedEngine& leds) {
     SportsConfig cfgCopy;
     TrackedGame mbbCopy;
     TrackedGame cfbCopy;
-    const SchoolInfo* scPtr = &defaultSchool();
+    const SchoolInfo* scPtr = nullptr;
     bool gotSnap = false;
     bool schoolChanged = false;
 
@@ -751,7 +742,7 @@ void SportsTracker::loop(LedEngine& leds) {
             pendingEvent_.valid = false;
         }
         cfgCopy = cfg_;
-        if (school_) scPtr = school_;
+        scPtr = school_;
         mbbCopy = basketball_;
         cfbCopy = football_;
         if (schoolDirtyForLeds_) {
@@ -767,7 +758,7 @@ void SportsTracker::loop(LedEngine& leds) {
     const SchoolInfo& sc = *scPtr;
 
     if (schoolChanged) {
-        leds.setTeamTheme(sc.primary, sc.secondary, sc.rallyCry);
+        leds.setTeam(sc);
         activePregameEventId_ = "";
         activePregameSport_ = "";
         activePregameName_ = "";
@@ -828,13 +819,11 @@ void SportsTracker::loop(LedEngine& leds) {
                                     (nowUtc > 1700000000 && startUtc > 0 && nowUtc >= startUtc && (nowUtc - startUtc) <= 180);
                 if (reachedStart) {
                     tipoffCelebratedEventId_ = activePregameEventId_;
-                    const RGB tipColors3[] = {sc.primary, PURE_WHITE, sc.secondary};
-                    const RGB tipColors2[] = {sc.primary, sc.secondary};
-                    bool secWhite = isNearWhite(sc.secondary);
+                    RGB tipColors[3];
+                    const uint8_t tipCount = teamPalette(sc, tipColors);
                     String prefix = (activePregameSport_ == "basketball") ? "TIPOFF! " : "KICKOFF! ";
                     leds.triggerCelebration(prefix + activePregameName_, "trails",
-                                            secWhite ? tipColors2 : tipColors3,
-                                            secWhite ? 2 : 3,
+                                            tipColors, tipCount,
                                             2500, 85, 14000, 45, 14, 0, 85);
                 }
             }

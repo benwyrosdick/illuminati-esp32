@@ -3,13 +3,13 @@
   "info": {
     "title": "Illuminati ESP32 API",
     "version": "1.0.0",
-    "description": "REST API for controlling Illuminati NeoPixel LED routines, celebration alert overlays, Auburn live sports tracking, hardware settings, and Wi-Fi."
+    "description": "REST API for controlling Illuminati NeoPixel LED routines, celebration alert overlays, live college sports tracking, hardware settings, and Wi-Fi."
   },
   "paths": {
     "/api/status": {
       "get": {
         "summary": "Get full device status",
-        "description": "Returns current routine, available routines, named colors, themes, hardware config, network status, active alert, and Auburn sports snapshots.",
+        "description": "Returns current routine, available routines, named colors, themes, hardware config, network status, active alert, and selected-school sports snapshots.",
         "responses": { "200": { "description": "JSON status object" } }
       }
     },

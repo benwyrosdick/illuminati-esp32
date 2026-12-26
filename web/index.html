@@ -9,8 +9,8 @@
   --bg:#0d1017;--card:#161b26;--card2:#1d2433;--border:#2a3347;
   --text:#e8edf7;--muted:#8d99b2;--accent:#6c8cff;--accent2:#9b7bff;
   --danger:#ef5350;--ok:#34d399;--warn:#fbbf24;
-  --team1:rgb(229,96,0);--team2:rgb(11,35,128);
-  --team1-rgb:229,96,0;--team2-rgb:11,35,128;
+  --team1-rgb:108,140,255;--team2-rgb:155,123,255;
+  --team1:rgb(var(--team1-rgb));--team2:rgb(var(--team2-rgb));
   --team1-fg:#fff;--team2-fg:#fff;
   --radius:14px;
 }
@@ -118,12 +118,12 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
 <main>
   <div class="tabs">
     <button class="tab active" id="tabLights" onclick="showTab('lights')">Lights</button>
-    <button class="tab" id="tabSports" onclick="showTab('sports')">Auburn Sports</button>
+    <button class="tab" id="tabSports" onclick="showTab('sports')">Sports</button>
     <button class="tab" id="tabSettings" onclick="showTab('settings')">Settings</button>
   </div>
 
   <div class="alert-banner" id="alertBanner">
-    <span id="alertText">War Eagle!</span>
+    <span id="alertText">Celebration active!</span>
     <button class="btn sm" onclick="stopAlert()">Stop</button>
   </div>
 
@@ -240,10 +240,10 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
     <div class="card">
       <div class="card-head">
         <h2>School / Team</h2>
-        <span class="hint" id="schoolMeta">SEC · Tigers</span>
+        <span class="hint" id="schoolMeta"></span>
       </div>
       <div class="school-bar">
-        <select id="spSchool" onfocus="schoolPickerOpen=true" onmousedown="schoolPickerOpen=true" ontouchstart="schoolPickerOpen=true" onblur="schoolPickerOpen=false" onchange="schoolPickerOpen=false;selectSchool(this.value)"></select>
+        <select id="spSchool" onchange="selectSchool(this)"></select>
         <div class="school-chips">
           <span class="school-chip" id="schoolChip1" title="Primary color"></span>
           <span class="school-chip" id="schoolChip2" title="Secondary color"></span>
@@ -281,24 +281,24 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
         <button class="btn sm" onclick="refreshSports()">Refresh Now</button>
       </div>
       <div class="toggle-row">
-        <label for="spMbb" id="spMbbLabel" style="font-weight:600">Track Auburn Basketball</label>
+        <label for="spMbb" id="spMbbLabel" style="font-weight:600">Track Basketball</label>
         <input type="checkbox" id="spMbb" checked>
       </div>
       <div class="toggle-row">
-        <label for="spCfb" id="spCfbLabel" style="font-weight:600">Track Auburn Football</label>
+        <label for="spCfb" id="spCfbLabel" style="font-weight:600">Track Football</label>
         <input type="checkbox" id="spCfb" checked>
       </div>
       <div class="toggle-row">
         <div>
           <label for="spPre" style="font-weight:600">Pre-Game Hype Countdown</label>
-          <div class="hint" id="spPreHint">4-stage Auburn ramp: breathing → fill bar → fast chase → trails → tipoff flash</div>
+          <div class="hint" id="spPreHint">4-stage team ramp: breathing → fill bar → fast chase → trails → tipoff flash</div>
         </div>
         <input type="checkbox" id="spPre" checked>
       </div>
       <div class="toggle-row">
         <div>
           <label for="spAmb" style="font-weight:600">Game-Day Ambiance</label>
-          <div class="hint" id="spAmbHint">Slow Auburn colors fade while a game is live</div>
+          <div class="hint" id="spAmbHint">Slow team colors fade while a game is live</div>
         </div>
         <input type="checkbox" id="spAmb">
       </div>
@@ -334,7 +334,7 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
         <button class="btn team-sec" onclick="testSports('cfb_2')">2-Pt / Safety (+2)</button>
         <button class="btn team-btn" onclick="testSports('cfb_3')">Field Goal (+3)</button>
         <button class="btn team-btn" onclick="testSports('cfb_td')">Touchdown (+6)</button>
-        <button class="btn primary" id="spWinBtn" onclick="testSports('win')">War Eagle! Win</button>
+        <button class="btn primary" id="spWinBtn" onclick="testSports('win')">Win</button>
         <button class="btn team-btn" onclick="testSports('pregame')">Preview Pre-Game (20s)</button>
         <button class="btn danger" onclick="stopAlert()">Stop Celebration</button>
       </div>
@@ -491,7 +491,7 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
       <div class="actions" style="margin-bottom:16px">
         <button class="btn primary" onclick="saveOtaConfig()">Save Auto-Update</button>
         <button class="btn" onclick="checkGithubOta()">Check GitHub Now</button>
-        <button class="btn aub-btn hidden" id="ghInstallBtn" onclick="installGithubOta()">Install Update Now</button>
+        <button class="btn team-btn hidden" id="ghInstallBtn" onclick="installGithubOta()">Install Update Now</button>
       </div>
 
       <div style="border-top:1px solid var(--border);padding-top:14px">
@@ -523,8 +523,6 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
 
 <script>
 let state = null;
-let schoolsCatalog = [];
-let schoolPickerOpen = false;
 let lastRenderedSchoolId = null;
 let currentTab = 'lights';
 let lastActiveRoutine = 'rainbow';
@@ -583,11 +581,10 @@ async function loadSchools(){
   try{
     const res = await fetch('/api/schools');
     const data = await res.json();
-    schoolsCatalog = data.schools || [];
     const sel = document.getElementById('spSchool');
     sel.innerHTML = '';
     const groups = {};
-    schoolsCatalog.forEach(s => {
+    data.schools.forEach(s => {
       if(!groups[s.conference]) groups[s.conference] = [];
       groups[s.conference].push(s);
     });
@@ -602,19 +599,15 @@ async function loadSchools(){
       });
       sel.appendChild(og);
     });
-    const activeId = (state && state.sports && state.sports.school_id) || data.selected || 'auburn';
-    sel.value = activeId;
+    sel.value = data.selected;
   }catch(e){}
 }
 
 function applySchoolThemeCss(sc){
-  if(!sc || !sc.colors || sc.colors.length < 2) return;
-  const c1 = sc.colors[0], c2 = sc.colors[1];
+  const [c1, c2] = sc.colors;
   const root = document.documentElement.style;
-  root.setProperty('--team1', rgbStr(c1));
-  root.setProperty('--team2', rgbStr(c2));
-  root.setProperty('--team1-rgb', `${c1[0]},${c1[1]},${c1[2]}`);
-  root.setProperty('--team2-rgb', `${c2[0]},${c2[1]},${c2[2]}`);
+  root.setProperty('--team1-rgb', c1.join(','));
+  root.setProperty('--team2-rgb', c2.join(','));
   root.setProperty('--team1-fg', isLight(c1) ? '#111' : '#fff');
   root.setProperty('--team2-fg', isLight(c2) ? '#111' : '#fff');
 }
@@ -757,19 +750,19 @@ function renderAll(){
   }
 
   // Themes (rebuilds automatically if active school theme changes)
-  const activeSchool = (state.sports && state.sports.school) || null;
+  const activeSchool = state.sports.school;
   const tg = document.getElementById('themesGrid');
-  const themeSig = JSON.stringify(state.themes || {}) + '|' + (activeSchool ? activeSchool.id : '');
+  const themeSig = JSON.stringify(state.themes);
   if(tg.dataset.sig !== themeSig){
     tg.dataset.sig = themeSig;
     tg.innerHTML = '';
-    Object.entries(state.themes || {}).forEach(([name, cols]) => {
+    Object.entries(state.themes).forEach(([name, cols]) => {
       const w = 14;
       const stops = cols.map((c,i)=>`${rgbStr(c)} ${i*w}px, ${rgbStr(c)} ${i*w+w}px`).join(',');
       const b = document.createElement('button');
       b.className = 'theme-btn';
       b.style.background = `repeating-linear-gradient(55deg,${stops})`;
-      const isSchoolTheme = activeSchool && name === activeSchool.id;
+      const isSchoolTheme = name === activeSchool.id;
       b.textContent = isSchoolTheme ? activeSchool.name : name.replace(/_/g,' ');
       if(isSchoolTheme) b.title = `Selected school: ${activeSchool.name} ${activeSchool.mascot}`;
       b.onclick = () => {
@@ -877,10 +870,7 @@ function renderAll(){
 
   // Sports cards & settings
   if(state.sports){
-    const sc = state.sports.school || {
-      id:'auburn', name:'Auburn', mascot:'Tigers', conference:'SEC',
-      abbr:'AUB', rally_cry:'War Eagle!', colors:[[229,96,0],[11,35,128]]
-    };
+    const sc = state.sports.school;
     if(sc.id !== lastRenderedSchoolId){
       lastRenderedSchoolId = sc.id;
       applySchoolThemeCss(sc);
@@ -893,11 +883,9 @@ function renderAll(){
       document.getElementById('spPreHint').textContent = `4-stage ${sc.name} ramp: breathing → fill bar → fast chase → trails → tipoff flash`;
       document.getElementById('spAmbHint').textContent = `Slow ${sc.name} colors fade while a game is live`;
       document.getElementById('spWinBtn').textContent = `${sc.rally_cry} Win`;
-      const spSel = document.getElementById('spSchool');
-      if(spSel && spSel.options.length && !schoolPickerOpen && document.activeElement !== spSel){
-        spSel.value = sc.id;
-      }
     }
+    const spSel = document.getElementById('spSchool');
+    if(document.activeElement !== spSel) spSel.value = sc.id;
 
     renderGameCard('mbb', state.sports.basketball, state.sports.basketball_enabled, net.connected, sc);
     renderGameCard('cfb', state.sports.football, state.sports.football_enabled, net.connected, sc);
@@ -946,19 +934,16 @@ function renderGameCard(prefix, g, enabled, wifiConnected, sc){
 
   matchup.textContent = g.short_name || `${sc.name} ${sc.mascot}`;
   detail.textContent = g.detail || '';
-  const abbr = g.team_abbr || sc.abbr || 'TEAM';
-  const myScore = (g.team_score !== undefined) ? g.team_score : g.auburn_score;
-  const myWin = (g.team_winner !== undefined) ? g.team_winner : g.auburn_winner;
 
   if(g.state === 'in'){
     badge.textContent = 'LIVE';
     badge.className = 'badge live';
-    score.textContent = `${abbr} ${Math.max(0,myScore)} – ${g.opp_abbr || 'OPP'} ${Math.max(0,g.opp_score)}`;
+    score.textContent = `${g.team_abbr} ${Math.max(0,g.team_score)} – ${g.opp_abbr || 'OPP'} ${Math.max(0,g.opp_score)}`;
     score.classList.remove('hidden');
   }else if(g.state === 'post'){
-    badge.textContent = myWin ? 'WIN' : 'FINAL';
+    badge.textContent = g.team_winner ? 'WIN' : 'FINAL';
     badge.className = 'badge final';
-    score.textContent = `${abbr} ${Math.max(0,myScore)} – ${g.opp_abbr || 'OPP'} ${Math.max(0,g.opp_score)}`;
+    score.textContent = `${g.team_abbr} ${Math.max(0,g.team_score)} – ${g.opp_abbr || 'OPP'} ${Math.max(0,g.opp_score)}`;
     score.classList.remove('hidden');
   }else{
     badge.textContent = 'UPCOMING';
@@ -967,17 +952,21 @@ function renderGameCard(prefix, g, enabled, wifiConnected, sc){
   }
 }
 
-async function selectSchool(schoolId){
-  if(!schoolId) return;
+// The server merges partial updates, so send only the fields that change.
+async function postSports(payload){
+  const res = await fetch('/api/sports', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify(payload)
+  });
+  if(!res.ok) throw new Error();
+}
+
+async function selectSchool(sel){
+  const label = sel.selectedOptions[0].text;
   try{
-    const res = await fetch('/api/sports', {
-      method: 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({school_id: schoolId})
-    });
-    if(!res.ok) throw new Error();
-    const sc = schoolsCatalog.find(s => s.id === schoolId);
-    toast(sc ? `Switched to ${sc.name} ${sc.mascot}! Polling ESPN...` : 'School updated!');
+    await postSports({school_id: sel.value});
+    toast(`Switched to ${label}! Polling ESPN...`);
     await loadStatus();
     setTimeout(loadStatus, 2500);
   }catch(e){
@@ -986,16 +975,9 @@ async function selectSchool(schoolId){
 }
 
 async function applySchoolColors(){
-  const schoolId = document.getElementById('spSchool').value || (state && state.sports && state.sports.school_id) || 'auburn';
   try{
-    const res = await fetch('/api/sports', {
-      method: 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({school_id: schoolId, apply_colors: true})
-    });
-    if(!res.ok) throw new Error();
-    const sc = schoolsCatalog.find(s => s.id === schoolId);
-    toast(sc ? `Applied ${sc.name} colors to lights!` : 'Applied school colors!');
+    await postSports({apply_colors: true});
+    toast('Applied school colors to lights!');
     await loadStatus();
   }catch(e){
     toast('Failed to apply school colors');
@@ -1004,7 +986,6 @@ async function applySchoolColors(){
 
 async function saveSports(){
   const payload = {
-    school_id: document.getElementById('spSchool').value || 'auburn',
     basketball_enabled: document.getElementById('spMbb').checked,
     football_enabled: document.getElementById('spCfb').checked,
     pregame_enabled: document.getElementById('spPre').checked,
@@ -1013,11 +994,7 @@ async function saveSports(){
     live_poll_sec: +document.getElementById('spPoll').value
   };
   try{
-    await fetch('/api/sports', {
-      method: 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify(payload)
-    });
+    await postSports(payload);
     toast('Sports settings saved!');
     setTimeout(loadStatus, 1200);
   }catch(e){
@@ -1346,11 +1323,10 @@ function uploadFirmware(){
   xhr.send(fd);
 }
 
-loadSchools();
-loadStatus();
+loadStatus().then(loadSchools);
 setInterval(()=>{
   if(!state) return;
-  if(schoolPickerOpen || (document.activeElement && document.activeElement.tagName === 'SELECT')) return;
+  if(document.activeElement?.tagName === 'SELECT') return;
   const activeOverlay = (state.alert && state.alert.active) || (state.pregame && state.pregame.active);
   const otaBusy = state.ota && (state.ota.state === 'checking' || state.ota.state === 'downloading' || state.ota.state === 'rebooting');
   if(currentTab === 'sports' || activeOverlay || otaBusy){

@@ -83,7 +83,6 @@ void setup() {
                   sportsCfg.gameAmbiance ? "on" : "off",
                   sportsCfg.livePollSec);
 
-    ledEngine.setTeamTheme(school.primary, school.secondary, school.rallyCry);
     ledEngine.begin(hw, routine);
 
     static Pixel3D savedMap[MAX_PIXELS];

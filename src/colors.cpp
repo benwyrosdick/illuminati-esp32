@@ -175,15 +175,11 @@ size_t decodeColorToken(const String& rawToken, RGB* out, size_t maxOut) {
     }
 
     // 1b. Check predefined schools (e.g. "auburn", "alabama", "georgia", "lsu")
-    for (size_t i = 0; i < SCHOOLS_COUNT; ++i) {
-        if (token == SCHOOLS[i].id) {
-            out[0] = SCHOOLS[i].primary;
-            if (maxOut >= 2) {
-                out[1] = SCHOOLS[i].secondary;
-                return 2;
-            }
-            return 1;
-        }
+    if (const SchoolInfo* sc = lookupSchool(token)) {
+        out[0] = sc->primary;
+        if (maxOut < 2) return 1;
+        out[1] = sc->secondary;
+        return 2;
     }
 
     // 2. Check named colors

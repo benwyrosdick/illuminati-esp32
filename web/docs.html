@@ -70,7 +70,7 @@ pre.resp.show{display:block}
     <p>Click any endpoint below to inspect its parameters, copy a ready-to-run <code>curl</code> command, or test it live against your ESP32.</p>
     <div class="chips">
       <span class="chip">Routines: off, solid, chase, fade, flicker, trails, twinkle, vertical, horizontal, spin, spiral, cycle, rainbow, tree_rainbow</span>
-      <span class="chip">Themes: mardi_gras, rainbow, xmas, easter, rgb, auburn</span>
+      <span class="chip">Themes: mardi_gras, rainbow, xmas, easter, rgb, plus any school ID</span>
       <span class="chip">Colors: red, orange, yellow, green, blue, indigo, violet, white, black, #RRGGBB, 0-360°</span>
     </div>
   </div>
@@ -92,14 +92,14 @@ const SECTIONS = [
         method: 'GET',
         path: '/api/status',
         summary: 'Full device, lights, network & sports state',
-        desc: 'Returns the active routine and args, all available routines/colors/themes, hardware config, Wi-Fi/NTP info, active alert status, and Auburn basketball & football snapshots.',
+        desc: 'Returns the active routine and args, all available routines/colors/themes, hardware config, Wi-Fi/NTP info, active alert status, and basketball & football snapshots for the selected school.',
         params: []
       },
       {
         method: 'POST',
         path: '/api/routine',
         summary: 'Set routine & parameters (JSON)',
-        desc: 'Updates the active LED routine and persists to NVS flash after 2 seconds. Colors can be RGB tuples ([229,96,0]) or strings (color names, theme names like "auburn", 6-char hex, or hue degrees).',
+        desc: 'Updates the active LED routine and persists to NVS flash after 2 seconds. Colors can be RGB tuples ([229,96,0]) or strings (color names, theme names or school IDs like "auburn", 6-char hex, or hue degrees).',
         params: [
           ['name', 'string', 'off | solid | chase | fade | flicker | trails | twinkle | vertical | horizontal | spin | spiral | cycle | rainbow | tree_rainbow'],
           ['colors', 'array', 'Up to 16 colors: [r,g,b] or strings ("auburn", "red", "ff6600", "120")'],
@@ -157,7 +157,7 @@ const SECTIONS = [
         params: [
           ['label', 'string', 'Short label shown in Web UI banner'],
           ['pattern', 'string', 'chase | trails | twinkle (default: chase)'],
-          ['colors', 'array', 'RGB tuples or strings (e.g. ["auburn"] or ["00ff00","ffffff"])'],
+          ['colors', 'array', 'RGB tuples or strings (e.g. ["auburn"] or ["00ff00","ffffff"]). Defaults to the selected school\'s colors'],
           ['flash_ms', 'int', '0–10000 ms (Phase 1 flash burst duration, default 1500)'],
           ['flash_interval_ms', 'int', '40–1000 ms (flash toggle speed, default 120)'],
           ['duration_ms', 'int', '1000–60000 ms (total alert duration, default 10000)'],

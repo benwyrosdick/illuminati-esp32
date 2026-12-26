@@ -21,5 +21,11 @@ extern const SchoolInfo SCHOOLS[];
 extern const size_t SCHOOLS_COUNT;
 
 const SchoolInfo& defaultSchool();
-const SchoolInfo& findSchool(const String& id);
-bool isValidSchoolId(const String& id);
+const SchoolInfo* lookupSchool(const String& id);  // Case-insensitive; nullptr if unknown
+const SchoolInfo& findSchool(const String& id);    // Falls back to defaultSchool()
+
+bool isNearWhite(RGB c);
+
+// Celebration palette: {primary, white, secondary}, or {primary, secondary} when the
+// secondary is already near-white. Returns the number of colors written.
+uint8_t teamPalette(const SchoolInfo& sc, RGB out[3]);

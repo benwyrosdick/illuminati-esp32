@@ -6,6 +6,7 @@
 #include "storage.h"
 #include "wifi_manager.h"
 #include "sports_tracker.h"
+#include "ota_updater.h"
 #include "web_server.h"
 #include "https_server.h"
 
@@ -13,7 +14,8 @@ static Storage storage;
 static LedEngine ledEngine;
 static WifiManager wifiManager;
 static SportsTracker sportsTracker;
-static IlluminatiWebServer webServer(ledEngine, storage, wifiManager, sportsTracker);
+static OtaUpdater otaUpdater;
+static IlluminatiWebServer webServer(ledEngine, storage, wifiManager, sportsTracker, otaUpdater);
 static SemaphoreHandle_t ledMutex = nullptr;
 static IlluminatiHttpsServer* httpsServer = nullptr;
 
@@ -56,12 +58,15 @@ void setup() {
     RoutineState routine;
     NetworkConfig net;
     SportsConfig sportsCfg;
+    OtaConfig otaCfg;
 
     storage.loadHardware(hw);
     storage.loadRoutine(routine);
     storage.loadNetwork(net);
     storage.loadSports(sportsCfg);
+    storage.loadOta(otaCfg);
 
+    Serial.printf("[System] Firmware v%s (%s %s)\n", FIRMWARE_VERSION, __DATE__, __TIME__);
     Serial.printf("[LED] Pin=GPIO%u, Pixels=%u, Order=%s, Top=%u, Dir=%s\n",
                   hw.dataPin, hw.numPixels, hw.pixelOrder.c_str(),
                   hw.topLight, hw.clockwise ? "cw" : "ccw");
@@ -88,8 +93,15 @@ void setup() {
     sportsTracker.begin(sportsCfg);
     webServer.begin();
 
-    httpsServer = new IlluminatiHttpsServer(ledEngine, storage, wifiManager, sportsTracker, ledMutex);
+    httpsServer = new IlluminatiHttpsServer(ledEngine, storage, wifiManager, sportsTracker, otaUpdater, ledMutex);
     httpsServer->begin();
+
+    otaUpdater.begin(
+        otaCfg,
+        &sportsTracker,
+        []() { if (httpsServer) httpsServer->stop(); },
+        []() { if (httpsServer) httpsServer->begin(); }
+    );
 }
 
 void loop() {

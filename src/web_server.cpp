@@ -30,8 +30,9 @@ static bool isSafeLedPin(uint8_t pin) {
     return false;
 }
 
-IlluminatiWebServer::IlluminatiWebServer(LedEngine& leds, Storage& storage, WifiManager& wifi, SportsTracker& sports)
-    : server_(80), leds_(leds), storage_(storage), wifi_(wifi), sports_(sports) {}
+IlluminatiWebServer::IlluminatiWebServer(LedEngine& leds, Storage& storage, WifiManager& wifi,
+                                         SportsTracker& sports, OtaUpdater& ota)
+    : server_(80), leds_(leds), storage_(storage), wifi_(wifi), sports_(sports), ota_(ota) {}
 
 void IlluminatiWebServer::begin() {
     server_.on("/", HTTP_GET, [this]() { handleRoot(); });
@@ -68,6 +69,9 @@ void IlluminatiWebServer::begin() {
         [this]() { handleOtaComplete(); },
         [this]() { handleOtaUpload(); }
     );
+    server_.on("/api/ota/config", HTTP_POST, [this]() { handleOtaConfig(); });
+    server_.on("/api/ota/check", HTTP_POST, [this]() { handleOtaCheck(); });
+    server_.on("/api/ota/install", HTTP_POST, [this]() { handleOtaInstall(); });
 
     // CORS preflight support for any external frontend (like original illuminati-web or localhost map studio)
     server_.on("/api/routine", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
@@ -84,6 +88,9 @@ void IlluminatiWebServer::begin() {
     server_.on("/api/map/clear", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
     server_.on("/api/map/pixel", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
     server_.on("/api/ota", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
+    server_.on("/api/ota/config", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
+    server_.on("/api/ota/check", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
+    server_.on("/api/ota/install", HTTP_OPTIONS, [this]() { sendCorsHeaders(); server_.send(204); });
 
     // Captive portal probe paths
     auto portalRedirect = [this]() { handleCaptiveOrNotFound(); };
@@ -275,12 +282,28 @@ void IlluminatiWebServer::handleStatus() {
     writeGame(spObj["football"].to<JsonObject>(), sports_.footballSnapshot());
 
     JsonObject fwObj = doc["firmware"].to<JsonObject>();
+    fwObj["version"] = FIRMWARE_VERSION;
     fwObj["build"] = String(__DATE__) + " " + String(__TIME__);
     const esp_partition_t* running = esp_ota_get_running_partition();
     fwObj["partition"] = running ? running->label : "unknown";
     fwObj["uptime_sec"] = millis() / 1000UL;
     fwObj["reset_reason"] = resetReasonStr(esp_reset_reason());
     fwObj["free_heap"] = ESP.getFreeHeap();
+
+    OtaConfig ocfg = ota_.config();
+    OtaStatus ost = ota_.status();
+    JsonObject otaObj = doc["ota"].to<JsonObject>();
+    otaObj["auto_update"] = ocfg.autoUpdate;
+    otaObj["repo"] = ocfg.repo;
+    otaObj["check_interval_hours"] = ocfg.checkIntervalHours;
+    otaObj["state"] = ost.state;
+    otaObj["current_version"] = ost.currentVersion;
+    otaObj["latest_version"] = ost.latestVersion;
+    otaObj["update_available"] = ost.updateAvailable;
+    otaObj["asset_name"] = ost.assetName;
+    otaObj["progress"] = ost.progress;
+    otaObj["last_check_ago_sec"] = (ost.lastCheckMs > 0) ? ((millis() - ost.lastCheckMs) / 1000UL) : -1;
+    otaObj["last_error"] = ost.lastError;
 
     sendJson(200, doc);
 }
@@ -734,6 +757,55 @@ void IlluminatiWebServer::handleOtaComplete() {
         res["error"] = otaError_.length() > 0 ? otaError_ : String(Update.errorString());
         sendJson(500, res);
     }
+}
+
+void IlluminatiWebServer::handleOtaConfig() {
+    JsonDocument req;
+    if (deserializeJson(req, server_.arg("plain"))) {
+        JsonDocument res;
+        res["error"] = "Invalid JSON";
+        sendJson(400, res);
+        return;
+    }
+
+    OtaConfig cfg = ota_.config();
+    if (req["auto_update"].is<bool>()) cfg.autoUpdate = req["auto_update"].as<bool>();
+    if (req["repo"].is<const char*>()) {
+        String r = String(req["repo"].as<const char*>());
+        r.trim();
+        if (r.length() > 0) cfg.repo = r;
+    }
+    if (req["check_interval_hours"].is<int>()) {
+        cfg.checkIntervalHours = constrain(req["check_interval_hours"].as<int>(), 1, 168);
+    }
+
+    storage_.saveOta(cfg);
+    ota_.updateConfig(cfg);
+
+    JsonDocument res;
+    res["ok"] = true;
+    sendJson(200, res);
+}
+
+void IlluminatiWebServer::handleOtaCheck() {
+    bool install = false;
+    if (server_.hasArg("plain") && server_.arg("plain").length() > 0) {
+        JsonDocument req;
+        if (!deserializeJson(req, server_.arg("plain"))) {
+            install = req["install"] | false;
+        }
+    }
+    ota_.requestCheck(install);
+    JsonDocument res;
+    res["ok"] = true;
+    sendJson(200, res);
+}
+
+void IlluminatiWebServer::handleOtaInstall() {
+    ota_.requestInstall();
+    JsonDocument res;
+    res["ok"] = true;
+    sendJson(200, res);
 }
 
 void IlluminatiWebServer::handleMapGet() {

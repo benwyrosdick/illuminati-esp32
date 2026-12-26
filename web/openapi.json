@@ -256,6 +256,52 @@
         },
         "responses": { "200": { "description": "Firmware written; device rebooting" }, "500": { "description": "OTA error" } }
       }
+    },
+    "/api/ota/config": {
+      "post": {
+        "summary": "Configure GitHub Releases auto-update settings",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "auto_update": { "type": "boolean" },
+                  "check_interval_hours": { "type": "integer", "minimum": 0, "maximum": 168 },
+                  "repo": { "type": "string", "example": "benwyrosdick/illuminati-esp32" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "OTA settings saved" } }
+      }
+    },
+    "/api/ota/check": {
+      "post": {
+        "summary": "Check GitHub Releases for a newer firmware version",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "install": { "type": "boolean", "description": "If true, automatically install if an update is found" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Check queued in background; poll /api/status" } }
+      }
+    },
+    "/api/ota/install": {
+      "post": {
+        "summary": "Download and flash the latest GitHub Release OTA binary",
+        "responses": { "200": { "description": "Install started in background; device will reboot on completion" } }
+      }
     }
   }
 }

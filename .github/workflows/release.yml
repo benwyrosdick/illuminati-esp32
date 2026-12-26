@@ -42,7 +42,14 @@ jobs:
           python3 scripts/build_web.py
 
       - name: Compile ESP32 firmware
-        run: pio run -e esp32dev
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            VER="${GITHUB_REF_NAME#v}"
+          else
+            VER="0.0.0-${GITHUB_SHA::7}"
+          fi
+          echo "Building firmware version: ${VER}"
+          PLATFORMIO_BUILD_FLAGS="-DFIRMWARE_VERSION=\\\"${VER}\\\"" pio run -e esp32dev
 
       - name: Package OTA & merged factory binaries
         id: package

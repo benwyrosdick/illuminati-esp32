@@ -197,3 +197,26 @@ void Storage::clearMap3D() {
     prefs.remove("map3d");
     prefs.end();
 }
+
+void Storage::loadOta(OtaConfig& cfg) {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NS, true)) {
+        return;
+    }
+    cfg.autoUpdate         = prefs.getBool("ota_auto", DEFAULT_OTA_AUTO);
+    cfg.repo               = prefs.getString("ota_repo", DEFAULT_GITHUB_REPO);
+    cfg.checkIntervalHours = prefs.getUShort("ota_hrs", DEFAULT_OTA_CHECK_HOURS);
+    prefs.end();
+    if (cfg.repo.length() == 0) cfg.repo = DEFAULT_GITHUB_REPO;
+}
+
+void Storage::saveOta(const OtaConfig& cfg) {
+    Preferences prefs;
+    if (!prefs.begin(NVS_NS, false)) {
+        return;
+    }
+    prefs.putBool("ota_auto", cfg.autoUpdate);
+    prefs.putString("ota_repo", cfg.repo);
+    prefs.putUShort("ota_hrs", cfg.checkIntervalHours);
+    prefs.end();
+}

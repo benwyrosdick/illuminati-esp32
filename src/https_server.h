@@ -8,11 +8,12 @@
 #include "storage.h"
 #include "wifi_manager.h"
 #include "sports_tracker.h"
+#include "ota_updater.h"
 
 class IlluminatiHttpsServer {
 public:
     IlluminatiHttpsServer(LedEngine& leds, Storage& storage, WifiManager& wifi,
-                          SportsTracker& sports, SemaphoreHandle_t ledMutex);
+                          SportsTracker& sports, OtaUpdater& ota, SemaphoreHandle_t ledMutex);
 
     bool begin();
     void stop();
@@ -23,6 +24,7 @@ private:
     Storage& storage_;
     WifiManager& wifi_;
     SportsTracker& sports_;
+    OtaUpdater& ota_;
     SemaphoreHandle_t ledMutex_;
     httpd_handle_t handle_ = nullptr;
 
@@ -52,4 +54,7 @@ private:
     static esp_err_t onWifiScan(httpd_req_t* req);
     static esp_err_t onWifiSave(httpd_req_t* req);
     static esp_err_t onWifiReset(httpd_req_t* req);
+    static esp_err_t onOtaConfig(httpd_req_t* req);
+    static esp_err_t onOtaCheck(httpd_req_t* req);
+    static esp_err_t onOtaInstall(httpd_req_t* req);
 };

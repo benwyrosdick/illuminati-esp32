@@ -2,6 +2,17 @@
 
 #include <Arduino.h>
 
+// Firmware version (automatically overridden by GitHub Actions on tagged builds)
+#ifndef FIRMWARE_VERSION
+#define FIRMWARE_VERSION        "0.1.0"
+#endif
+
+// GitHub Releases OTA auto-update defaults (changeable in Settings UI)
+#define DEFAULT_GITHUB_REPO     "benwyrosdick/illuminati-esp32"
+#define DEFAULT_OTA_AUTO        true
+#define DEFAULT_OTA_CHECK_HOURS 6
+#define OTA_BOOT_CHECK_DELAY_MS 25000
+
 // Default hardware configuration (all changeable at runtime via the Web UI)
 #define DEFAULT_LED_PIN         18      // GPIO 18 (matches original Pi D18; safe on ESP32-WROOM-32D)
 #define DEFAULT_NUM_PIXELS      50      // From original illuminati.yaml

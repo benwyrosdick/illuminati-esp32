@@ -332,6 +332,35 @@ const SECTIONS = [
         ],
         customCurl: 'curl -F "firmware=@.pio/build/esp32dev/firmware.bin" "{BASE}/api/ota"',
         noTry: true
+      },
+      {
+        method: 'POST',
+        path: '/api/ota/config',
+        summary: 'Configure GitHub Releases auto-updater',
+        desc: 'Persists GitHub repo, check interval, and auto-update preference to flash.',
+        params: [
+          ['auto_update', 'bool', 'Automatically install newer GitHub releases when found'],
+          ['repo', 'string', 'GitHub owner/repo (default: benwyrosdick/illuminati-esp32)'],
+          ['check_interval_hours', 'int', '1–168 hours between automatic checks (default: 6)']
+        ],
+        body: { auto_update: true, repo: 'benwyrosdick/illuminati-esp32', check_interval_hours: 6 }
+      },
+      {
+        method: 'POST',
+        path: '/api/ota/check',
+        summary: 'Check GitHub Releases immediately',
+        desc: 'Triggers an immediate check against GitHub Releases (set install: true to also install if newer).',
+        params: [
+          ['install', 'bool', 'Optional: install automatically if newer (default false)']
+        ],
+        body: { install: false }
+      },
+      {
+        method: 'POST',
+        path: '/api/ota/install',
+        summary: 'Download & install latest GitHub release',
+        desc: 'Streams the latest release *-ota.bin from GitHub into the inactive OTA slot and reboots.',
+        params: []
       }
     ]
   }

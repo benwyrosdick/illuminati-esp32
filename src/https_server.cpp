@@ -9,8 +9,8 @@
 
 IlluminatiHttpsServer::IlluminatiHttpsServer(LedEngine& leds, Storage& storage,
                                              WifiManager& wifi, SportsTracker& sports,
-                                             SemaphoreHandle_t ledMutex)
-    : leds_(leds), storage_(storage), wifi_(wifi), sports_(sports), ledMutex_(ledMutex) {}
+                                             OtaUpdater& ota, SemaphoreHandle_t ledMutex)
+    : leds_(leds), storage_(storage), wifi_(wifi), sports_(sports), ota_(ota), ledMutex_(ledMutex) {}
 
 bool IlluminatiHttpsServer::begin() {
     if (handle_ != nullptr) return true;
@@ -23,7 +23,7 @@ bool IlluminatiHttpsServer::begin() {
     conf.port_secure = 443;
     conf.httpd.max_open_sockets = 2;  // Keep TLS heap usage safe alongside ESPN client
     conf.httpd.lru_purge_enable = true;
-    conf.httpd.max_uri_handlers = 24;
+    conf.httpd.max_uri_handlers = 28;
     conf.httpd.stack_size = 10240;
     conf.httpd.core_id = 0;
 
@@ -65,6 +65,9 @@ bool IlluminatiHttpsServer::begin() {
     reg("/api/wifi/scan", HTTP_GET, onWifiScan);
     reg("/api/wifi", HTTP_POST, onWifiSave);
     reg("/api/wifi/reset", HTTP_POST, onWifiReset);
+    reg("/api/ota/config", HTTP_POST, onOtaConfig);
+    reg("/api/ota/check", HTTP_POST, onOtaCheck);
+    reg("/api/ota/install", HTTP_POST, onOtaInstall);
 
     Serial.println("[HTTPS] Secure server listening on port 443 (self-signed ECDSA P-256)");
     return true;
@@ -258,12 +261,28 @@ esp_err_t IlluminatiHttpsServer::onStatus(httpd_req_t* req) {
     writeGame(spObj["football"].to<JsonObject>(), self->sports_.footballSnapshot());
 
     JsonObject fwObj = doc["firmware"].to<JsonObject>();
+    fwObj["version"] = FIRMWARE_VERSION;
     fwObj["build"] = String(__DATE__) + " " + String(__TIME__);
     const esp_partition_t* running = esp_ota_get_running_partition();
     fwObj["partition"] = running ? running->label : "unknown";
     fwObj["uptime_sec"] = millis() / 1000UL;
     fwObj["free_heap"] = ESP.getFreeHeap();
     fwObj["https"] = true;
+
+    OtaConfig ocfg = self->ota_.config();
+    OtaStatus ost = self->ota_.status();
+    JsonObject otaObj = doc["ota"].to<JsonObject>();
+    otaObj["auto_update"] = ocfg.autoUpdate;
+    otaObj["repo"] = ocfg.repo;
+    otaObj["check_interval_hours"] = ocfg.checkIntervalHours;
+    otaObj["state"] = ost.state;
+    otaObj["current_version"] = ost.currentVersion;
+    otaObj["latest_version"] = ost.latestVersion;
+    otaObj["update_available"] = ost.updateAvailable;
+    otaObj["asset_name"] = ost.assetName;
+    otaObj["progress"] = ost.progress;
+    otaObj["last_check_ago_sec"] = (ost.lastCheckMs > 0) ? ((millis() - ost.lastCheckMs) / 1000UL) : -1;
+    otaObj["last_error"] = ost.lastError;
 
     String out;
     serializeJson(doc, out);
@@ -726,4 +745,48 @@ esp_err_t IlluminatiHttpsServer::onWifiReset(httpd_req_t* req) {
     net.ssid = ""; net.password = "";
     self->wifi_.updateConfig(net, true);
     return r;
+}
+
+esp_err_t IlluminatiHttpsServer::onOtaConfig(httpd_req_t* req) {
+    auto* self = static_cast<IlluminatiHttpsServer*>(req->user_ctx);
+    String body;
+    if (readBody(req, body, 1024) != ESP_OK) return sendJson(req, "400 Bad Request", "{\"error\":\"Read failed\"}");
+    JsonDocument jreq;
+    if (deserializeJson(jreq, body)) return sendJson(req, "400 Bad Request", "{\"error\":\"Invalid JSON\"}");
+
+    OtaConfig cfg = self->ota_.config();
+    if (jreq["auto_update"].is<bool>()) cfg.autoUpdate = jreq["auto_update"].as<bool>();
+    if (jreq["repo"].is<const char*>()) {
+        String r = String(jreq["repo"].as<const char*>());
+        r.trim();
+        if (r.length() > 0) cfg.repo = r;
+    }
+    if (jreq["check_interval_hours"].is<int>()) {
+        cfg.checkIntervalHours = constrain(jreq["check_interval_hours"].as<int>(), 1, 168);
+    }
+    if (xSemaphoreTake(self->ledMutex_, pdMS_TO_TICKS(250)) == pdTRUE) {
+        self->storage_.saveOta(cfg);
+        xSemaphoreGive(self->ledMutex_);
+    }
+    self->ota_.updateConfig(cfg);
+    return sendJson(req, "200 OK", "{\"ok\":true}");
+}
+
+esp_err_t IlluminatiHttpsServer::onOtaCheck(httpd_req_t* req) {
+    auto* self = static_cast<IlluminatiHttpsServer*>(req->user_ctx);
+    String body;
+    readBody(req, body, 512);
+    bool install = false;
+    JsonDocument jreq;
+    if (body.length() > 0 && !deserializeJson(jreq, body)) {
+        install = jreq["install"] | false;
+    }
+    self->ota_.requestCheck(install);
+    return sendJson(req, "200 OK", "{\"ok\":true}");
+}
+
+esp_err_t IlluminatiHttpsServer::onOtaInstall(httpd_req_t* req) {
+    auto* self = static_cast<IlluminatiHttpsServer*>(req->user_ctx);
+    self->ota_.requestInstall();
+    return sendJson(req, "200 OK", "{\"ok\":true}");
 }

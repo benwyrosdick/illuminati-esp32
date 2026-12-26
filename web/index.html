@@ -444,12 +444,41 @@ input[type=number],input[type=text],input[type=password],select{background:var(-
         <h2>Firmware Update (OTA)</h2>
         <span class="hint" id="fwInfo">—</span>
       </div>
-      <p class="hint" style="margin:0 0 10px">Upload a compiled <code>firmware.bin</code> over Wi-Fi, or run <code>pio run -t upload -e esp32dev-ota</code> from your terminal.</p>
-      <input type="file" id="otaFile" accept=".bin" style="margin-bottom:8px;color:var(--muted)">
-      <div class="prog-wrap" id="otaProgWrap"><div class="prog-bar" id="otaProgBar"></div></div>
-      <div class="hint" id="otaStatus" style="margin-top:6px"></div>
-      <div class="actions">
-        <button class="btn primary" id="otaBtn" onclick="uploadFirmware()">Upload Firmware</button>
+
+      <div class="hint" id="ghOtaStatus" style="margin-bottom:10px;color:var(--text)">GitHub Releases: Checking...</div>
+      <div class="prog-wrap" id="ghProgWrap" style="margin-bottom:10px"><div class="prog-bar" id="ghProgBar"></div></div>
+
+      <div class="toggle-row">
+        <div>
+          <label for="otaAuto" style="font-weight:600">Auto-Update from GitHub Releases</label>
+          <div class="hint">Checks on boot and periodically; installs newer tagged releases automatically</div>
+        </div>
+        <input type="checkbox" id="otaAuto" checked>
+      </div>
+      <div class="form-grid" style="margin-top:10px">
+        <div class="field">
+          <label for="otaRepo">GitHub Repository (owner/repo)</label>
+          <input type="text" id="otaRepo" value="benwyrosdick/illuminati-esp32">
+        </div>
+        <div class="field">
+          <label for="otaHours">Check Interval (hours)</label>
+          <input type="number" id="otaHours" min="1" max="168" value="6">
+        </div>
+      </div>
+      <div class="actions" style="margin-bottom:16px">
+        <button class="btn primary" onclick="saveOtaConfig()">Save Auto-Update</button>
+        <button class="btn" onclick="checkGithubOta()">Check GitHub Now</button>
+        <button class="btn aub-btn hidden" id="ghInstallBtn" onclick="installGithubOta()">Install Update Now</button>
+      </div>
+
+      <div style="border-top:1px solid var(--border);padding-top:14px">
+        <p class="hint" style="margin:0 0 10px">Manual upload: pick a compiled <code>firmware.bin</code>, or run <code>pio run -t upload -e esp32dev-ota</code>.</p>
+        <input type="file" id="otaFile" accept=".bin" style="margin-bottom:8px;color:var(--muted)">
+        <div class="prog-wrap" id="otaProgWrap"><div class="prog-bar" id="otaProgBar"></div></div>
+        <div class="hint" id="otaStatus" style="margin-top:6px"></div>
+        <div class="actions">
+          <button class="btn" id="otaBtn" onclick="uploadFirmware()">Upload Firmware File</button>
+        </div>
       </div>
     </div>
 
@@ -711,7 +740,50 @@ function renderAll(){
     : `Connected to ${net.ssid} (${net.ip}, ${net.rssi} dBm)`;
 
   if(state.firmware){
-    document.getElementById('fwInfo').textContent = `${state.firmware.partition} · ${state.firmware.build}`;
+    const ver = state.firmware.version ? `v${state.firmware.version} · ` : '';
+    document.getElementById('fwInfo').textContent = `${ver}${state.firmware.partition} · ${state.firmware.build}`;
+  }
+
+  if(state.ota){
+    const o = state.ota;
+    if(!document.getElementById('otaRepo').dataset.init){
+      document.getElementById('otaRepo').dataset.init = '1';
+      document.getElementById('otaAuto').checked = !!o.auto_update;
+      document.getElementById('otaRepo').value = o.repo || 'benwyrosdick/illuminati-esp32';
+      document.getElementById('otaHours').value = o.check_interval_hours || 6;
+    }
+    const stEl = document.getElementById('ghOtaStatus');
+    const instBtn = document.getElementById('ghInstallBtn');
+    const pw = document.getElementById('ghProgWrap');
+    const pb = document.getElementById('ghProgBar');
+
+    if(o.state === 'downloading'){
+      stEl.textContent = `Downloading ${o.latest_version} (${o.progress}%)...`;
+      pw.style.display = 'block';
+      pb.style.width = (o.progress || 0) + '%';
+      instBtn.classList.add('hidden');
+    }else if(o.state === 'rebooting'){
+      stEl.textContent = `Installed ${o.latest_version}! Rebooting ESP32...`;
+      pw.style.display = 'block';
+      pb.style.width = '100%';
+      instBtn.classList.add('hidden');
+    }else{
+      pw.style.display = 'none';
+      if(o.state === 'checking'){
+        stEl.textContent = `Checking GitHub (${o.repo})...`;
+      }else if(o.update_available){
+        stEl.textContent = `Update available: v${o.current_version} → ${o.latest_version} (${o.asset_name})`;
+      }else if(o.state === 'up_to_date'){
+        stEl.textContent = o.latest_version
+          ? `Up to date (v${o.current_version}, latest ${o.latest_version})`
+          : (o.last_error || `Running v${o.current_version}`);
+      }else if(o.state === 'error'){
+        stEl.textContent = `GitHub check error: ${o.last_error || 'unknown'}`;
+      }else{
+        stEl.textContent = `Running v${o.current_version} · Next check scheduled`;
+      }
+      instBtn.classList.toggle('hidden', !o.update_available);
+    }
   }
 
   // Alert / Pre-game banner
@@ -1052,6 +1124,50 @@ async function resetWifi(){
   }catch(e){}
 }
 
+async function saveOtaConfig(){
+  const payload = {
+    auto_update: document.getElementById('otaAuto').checked,
+    repo: document.getElementById('otaRepo').value.trim(),
+    check_interval_hours: +document.getElementById('otaHours').value
+  };
+  try{
+    await fetch('/api/ota/config', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(payload)
+    });
+    toast('Auto-update settings saved!');
+    setTimeout(loadStatus, 800);
+  }catch(e){
+    toast('Failed to save OTA settings');
+  }
+}
+
+async function checkGithubOta(){
+  try{
+    await fetch('/api/ota/check', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({install: false})
+    });
+    toast('Checking GitHub Releases...');
+    setTimeout(loadStatus, 2500);
+  }catch(e){
+    toast('Check request failed');
+  }
+}
+
+async function installGithubOta(){
+  if(!confirm('Download and install the latest GitHub release now? The ESP32 will reboot when done.')) return;
+  try{
+    await fetch('/api/ota/install', {method:'POST'});
+    toast('Downloading latest GitHub release...');
+    setTimeout(loadStatus, 1500);
+  }catch(e){
+    toast('Install request failed');
+  }
+}
+
 function uploadFirmware(){
   const input = document.getElementById('otaFile');
   const file = input.files && input.files[0];
@@ -1101,7 +1217,8 @@ loadStatus();
 setInterval(()=>{
   if(!state) return;
   const activeOverlay = (state.alert && state.alert.active) || (state.pregame && state.pregame.active);
-  if(currentTab === 'sports' || activeOverlay){
+  const otaBusy = state.ota && (state.ota.state === 'checking' || state.ota.state === 'downloading' || state.ota.state === 'rebooting');
+  if(currentTab === 'sports' || activeOverlay || otaBusy){
     loadStatus();
   }
 }, 3000);

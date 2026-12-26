@@ -1,0 +1,44 @@
+.github/workflows/release.yml
+  h_4d9554034adb05 45-52
+include/config.h
+  h_4d9554034adb05 5-15
+src/api_docs.h
+  h_4d9554034adb05 7-473,479-622
+src/https_server.cpp
+  h_4d9554034adb05 12-13,26,68-70,264,272-286,749-792
+src/https_server.h
+  h_4d9554034adb05 11,16,27,57-59
+src/main.cpp
+  h_4d9554034adb05 9,17-18,61,67,69,96,98-104
+src/ota_updater.cpp
+  h_4d9554034adb05 1-486
+src/ota_updater.h
+  h_4d9554034adb05 1-68
+src/storage.cpp
+  h_4d9554034adb05 200-222
+src/storage.h
+  h_4d9554034adb05 6,33-35
+src/web_server.cpp
+  h_4d9554034adb05 33-35,72-74,91-93,285,293-307,762-810
+src/web_server.h
+  h_4d9554034adb05 10,14-15,28,63-65
+src/web_ui.h
+  h_4d9554034adb05 7-61,63-814
+web/docs.html
+  h_4d9554034adb05 335-363
+web/index.html
+  h_4d9554034adb05 447-481,743-786,1127-1170,1220-1221
+web/openapi.json
+  h_4d9554034adb05 259-304
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "656263eccd26d4505dc5cbef001bdcae27f517a6",
+  "prompts": {},
+  "humans": {
+    "h_4d9554034adb05": {
+      "author": "Ben Wyrosdick <ben.wyrosdick@gmail.com>"
+    }
+  }
+}

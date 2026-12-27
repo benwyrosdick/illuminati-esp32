@@ -1,0 +1,24 @@
+include/config.h
+  h_4d9554034adb05 7
+src/https_server.cpp
+  h_4d9554034adb05 25,28-31,34,147
+src/main.cpp
+  h_4d9554034adb05 112
+src/ota_updater.cpp
+  h_4d9554034adb05 150-151,153-156,158-161,163-189,191-192,195-257
+src/ota_updater.h
+  h_4d9554034adb05 37,59-61,66-67
+src/sports_tracker.cpp
+  h_4d9554034adb05 89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "862f87037c24efa569f99158d5b55853f48e6a7d",
+  "prompts": {},
+  "humans": {
+    "h_4d9554034adb05": {
+      "author": "Ben Wyrosdick <ben.wyrosdick@gmail.com>"
+    }
+  }
+}

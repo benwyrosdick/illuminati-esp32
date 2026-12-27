@@ -64,16 +64,6 @@ void OtaUpdater::begin(const OtaConfig& cfg,
     stopHttpsCb_ = stopHttpsCb;
     startHttpsCb_ = startHttpsCb;
     updateConfig(cfg);
-
-    xTaskCreatePinnedToCore(
-        taskEntry,
-        "OtaUpdater",
-        12288,
-        this,
-        1,
-        nullptr,
-        0
-    );
 }
 
 void OtaUpdater::updateConfig(const OtaConfig& cfg) {
@@ -157,72 +147,114 @@ int OtaUpdater::compareSemver(const String& a, const String& b) {
     return 0;
 }
 
-void OtaUpdater::taskEntry(void* param) {
-    static_cast<OtaUpdater*>(param)->taskLoop();
+void OtaUpdater::loop() {
+    if (workerRunning_) return;
+
+    if (WiFi.status() != WL_CONNECTED) {
+        wifiConnectedAtMs_ = 0;
+        return;
+    }
+
+    uint32_t now = millis();
+    if (wifiConnectedAtMs_ == 0) {
+        wifiConnectedAtMs_ = now;
+    }
+
+    OtaConfig cfg = config();
+    uint32_t intervalMs = static_cast<uint32_t>(cfg.checkIntervalHours) * 3600000UL;
+
+    bool dueBoot = (!bootCheckDone_ && (now - wifiConnectedAtMs_) >= OTA_BOOT_CHECK_DELAY_MS);
+    bool duePeriodic = (bootCheckDone_ && (now - lastScheduledCheckMs_) >= intervalMs);
+    bool manualCheck = checkRequested_;
+    bool manualInstall = installRequested_;
+
+    if (!dueBoot && !duePeriodic && !manualCheck && !manualInstall) {
+        return;
+    }
+
+    if (dueBoot || duePeriodic || manualCheck) {
+        pendingWorkerInstallOnly_ = false;
+        pendingWorkerAutoInstall_ = cfg.autoUpdate || installOnCheck_;
+        checkRequested_ = false;
+        installOnCheck_ = false;
+        bootCheckDone_ = true;
+        lastScheduledCheckMs_ = now;
+    } else {
+        installRequested_ = false;
+        OtaStatus cur = status();
+        if (cur.assetUrl.length() == 0) {
+            pendingWorkerInstallOnly_ = false;
+            pendingWorkerAutoInstall_ = true;
+            bootCheckDone_ = true;
+            lastScheduledCheckMs_ = now;
+        } else {
+            pendingWorkerInstallOnly_ = true;
+            pendingWorkerAutoInstall_ = true;
+        }
+    }
+
+    workerRunning_ = true;
+    BaseType_t created = xTaskCreatePinnedToCore(
+        workerEntry,
+        "OtaWorker",
+        10240,
+        this,
+        1,
+        nullptr,
+        0
+    );
+    if (created != pdPASS) {
+        workerRunning_ = false;
+        OtaStatus cur = status();
+        cur.state = "error";
+        cur.lastError = "Low memory starting OTA worker";
+        setStatus(cur);
+    }
 }
 
-void OtaUpdater::taskLoop() {
-    while (true) {
-        if (WiFi.status() == WL_CONNECTED) {
-            uint32_t now = millis();
-            if (wifiConnectedAtMs_ == 0) {
-                wifiConnectedAtMs_ = now;
-            }
+void OtaUpdater::workerEntry(void* param) {
+    auto* self = static_cast<OtaUpdater*>(param);
+    self->runWorker();
+    self->workerRunning_ = false;
+    vTaskDelete(nullptr);
+}
 
-            OtaConfig cfg = config();
-            uint32_t intervalMs = static_cast<uint32_t>(cfg.checkIntervalHours) * 3600000UL;
+void OtaUpdater::runWorker() {
+    OtaConfig cfg = config();
+    bool installOnly = pendingWorkerInstallOnly_;
+    bool wantAutoInstall = pendingWorkerAutoInstall_;
 
-            bool dueBoot = (!bootCheckDone_ && (now - wifiConnectedAtMs_) >= OTA_BOOT_CHECK_DELAY_MS);
-            bool duePeriodic = (bootCheckDone_ && (now - lastScheduledCheckMs_) >= intervalMs);
-            bool manualCheck = checkRequested_;
-            bool manualInstall = installRequested_;
-
-            if (dueBoot || duePeriodic || manualCheck) {
-                bool wantAutoInstall = cfg.autoUpdate || installOnCheck_;
-                checkRequested_ = false;
-                installOnCheck_ = false;
-                bootCheckDone_ = true;
-                lastScheduledCheckMs_ = now;
-
-                OtaStatus cur = status();
-                cur.state = "checking";
-                cur.lastError = "";
-                setStatus(cur);
-
-                // Pause ESPN TLS polls briefly so we never overlap two TLS client contexts
-                if (sports_) sports_->setPaused(true);
-                vTaskDelay(pdMS_TO_TICKS(250));
-
-                bool ok = checkLatestRelease(cfg.repo, cur);
-                cur.lastCheckMs = millis();
-                setStatus(cur);
-
-                if (ok && cur.updateAvailable && cur.assetUrl.length() > 0 && wantAutoInstall) {
-                    Serial.printf("[GitHub OTA] Newer release %s > %s found; installing %s...\n",
-                                  cur.latestVersion.c_str(), cur.currentVersion.c_str(), cur.assetName.c_str());
-                    downloadAndInstall(cur.assetUrl);
-                }
-
-                if (sports_) sports_->setPaused(false);
-            } else if (manualInstall) {
-                installRequested_ = false;
-                OtaStatus cur = status();
-                if (cur.assetUrl.length() == 0) {
-                    // Run a fresh check + install
-                    installOnCheck_ = true;
-                    checkRequested_ = true;
-                } else {
-                    if (sports_) sports_->setPaused(true);
-                    vTaskDelay(pdMS_TO_TICKS(250));
-                    downloadAndInstall(cur.assetUrl);
-                    if (sports_) sports_->setPaused(false);
-                }
-            }
-        } else {
-            wifiConnectedAtMs_ = 0;
+    if (installOnly) {
+        OtaStatus cur = status();
+        if (cur.assetUrl.length() > 0) {
+            if (sports_) sports_->setPaused(true);
+            vTaskDelay(pdMS_TO_TICKS(250));
+            downloadAndInstall(cur.assetUrl);
+            if (sports_) sports_->setPaused(false);
         }
-        vTaskDelay(pdMS_TO_TICKS(1000));
+        return;
     }
+
+    OtaStatus cur = status();
+    cur.state = "checking";
+    cur.lastError = "";
+    setStatus(cur);
+
+    // Pause ESPN TLS polls briefly so we never overlap two TLS client contexts
+    if (sports_) sports_->setPaused(true);
+    vTaskDelay(pdMS_TO_TICKS(250));
+
+    bool ok = checkLatestRelease(cfg.repo, cur);
+    cur.lastCheckMs = millis();
+    setStatus(cur);
+
+    if (ok && cur.updateAvailable && cur.assetUrl.length() > 0 && wantAutoInstall) {
+        Serial.printf("[GitHub OTA] Newer release %s > %s found; installing %s...\n",
+                      cur.latestVersion.c_str(), cur.currentVersion.c_str(), cur.assetName.c_str());
+        downloadAndInstall(cur.assetUrl);
+    }
+
+    if (sports_) sports_->setPaused(false);
 }
 
 bool OtaUpdater::checkLatestRelease(const String& repo, OtaStatus& outStatus) {

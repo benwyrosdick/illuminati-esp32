@@ -34,6 +34,7 @@ public:
                SportsTracker* sports,
                std::function<void()> stopHttpsCb,
                std::function<void()> startHttpsCb);
+    void loop();
 
     void updateConfig(const OtaConfig& cfg);
     void requestCheck(bool installIfNewer = false);
@@ -55,12 +56,15 @@ private:
     volatile bool checkRequested_ = false;
     volatile bool installOnCheck_ = false;
     volatile bool installRequested_ = false;
+    volatile bool workerRunning_ = false;
+    bool pendingWorkerInstallOnly_ = false;
+    bool pendingWorkerAutoInstall_ = false;
     bool bootCheckDone_ = false;
     uint32_t wifiConnectedAtMs_ = 0;
     uint32_t lastScheduledCheckMs_ = 0;
 
-    static void taskEntry(void* param);
-    void taskLoop();
+    static void workerEntry(void* param);
+    void runWorker();
 
     bool checkLatestRelease(const String& repo, OtaStatus& outStatus);
     bool downloadAndInstall(const String& url);

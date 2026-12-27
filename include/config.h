@@ -4,7 +4,7 @@
 
 // Firmware version (automatically overridden by GitHub Actions on tagged builds)
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION        "0.3.0"
+#define FIRMWARE_VERSION        "0.3.1"
 #endif
 
 // GitHub Releases OTA auto-update defaults (changeable in Settings UI)

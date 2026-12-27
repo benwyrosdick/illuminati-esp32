@@ -109,6 +109,7 @@ void setup() {
 
 void loop() {
     wifiManager.loop();
+    otaUpdater.loop();
 
     if (xSemaphoreTake(ledMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
         webServer.loop();

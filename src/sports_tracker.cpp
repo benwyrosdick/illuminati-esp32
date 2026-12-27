@@ -86,7 +86,7 @@ void SportsTracker::begin(const SportsConfig& cfg) {
     xTaskCreatePinnedToCore(
         taskEntry,
         "SportsTracker",
-        16384,
+        10240,
         this,
         1,
         nullptr,

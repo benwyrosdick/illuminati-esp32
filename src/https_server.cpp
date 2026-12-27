@@ -22,11 +22,16 @@ bool IlluminatiHttpsServer::begin() {
     conf.prvtkey_pem = reinterpret_cast<const uint8_t*>(SERVER_KEY_PEM);
     conf.prvtkey_len = SERVER_KEY_PEM_LEN;
     conf.port_secure = 443;
-    conf.httpd.max_open_sockets = 2;  // Keep TLS heap usage safe alongside ESPN client
+    conf.httpd.max_open_sockets = 2;  // 2 * ~40KB TLS fits comfortably in ~137KB heap; LRU purges idle sockets cleanly
     conf.httpd.lru_purge_enable = true;
     conf.httpd.max_uri_handlers = 30;
+    conf.httpd.max_req_hdr_len = 2048;
+    conf.httpd.recv_wait_timeout = 3;
+    conf.httpd.send_wait_timeout = 5;
+    conf.httpd.backlog_conn = 5;
     conf.httpd.stack_size = 10240;
     conf.httpd.core_id = 0;
+    conf.tls_handshake_timeout_ms = 3000;
 
     esp_err_t err = httpd_ssl_start(&handle_, &conf);
     if (err != ESP_OK) {
@@ -139,6 +144,7 @@ esp_err_t IlluminatiHttpsServer::onOpenApi(httpd_req_t* req) {
 
 esp_err_t IlluminatiHttpsServer::onFavicon(httpd_req_t* req) {
     httpd_resp_set_status(req, "204 No Content");
+    httpd_resp_set_hdr(req, "Connection", "close");
     return httpd_resp_send(req, nullptr, 0);
 }
 
